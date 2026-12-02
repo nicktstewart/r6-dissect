@@ -129,7 +129,7 @@ const (
 	NighthavenLabsY10  Map = 418119057546
 	ConsulateY10       Map = 418126004176
 	CalypsoCasino      Map = 419965653950
-	OregonY11          Map = 434715462383 // Oregon in Y11S4 ranked (2026-12-02); the older Oregon is 231702797556
+	OregonY11          Map = 434715462383 // Oregon in ranked since at least Y11S2 (2026-06-06) and in Y11S4; the older Oregon is 231702797556
 
 	KilledOpponents  WinCondition = "KilledOpponents"
 	SecuredArea      WinCondition = "SecuredArea" // TODO
