@@ -9,6 +9,7 @@ const CALIBRATION_URLS = [
 ];
 const TEAM_COLORS = { Attack: "#e8742c", Defense: "#2f8fe0" };
 const TRAIL_SECONDS = 5;
+const imageCache = new Map();
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("map");
@@ -26,7 +27,6 @@ const state = {
   tMax: 1,
   playing: false,
   view: { scale: 1, x: 0, y: 0 },
-  wasm: null,
 };
 
 // ---------- loading ----------
@@ -41,45 +41,185 @@ async function loadCalibration() {
   throw new Error("could not load maps/calibration.json");
 }
 
-async function loadWasm() {
-  if (state.wasm) return state.wasm;
-  if (!window.Go) {
-    await new Promise((resolve, reject) => {
-      const s = document.createElement("script");
-      s.src = "wasm_exec.js";
-      s.onload = resolve;
-      s.onerror = () => reject(new Error("wasm_exec.js is missing: run scripts/build-wasm.sh, or open a JSON export"));
-      document.head.appendChild(s);
-    });
+// ---------- parsing (Web Workers) ----------
+
+const WORKERS = Math.max(1, Math.min(2, (navigator.hardwareConcurrency || 2) - 1));
+const pool = { workers: [], idle: [], queue: [], nextId: 1, pending: new Map() };
+
+function parseInWorker(buffer) {
+  if (!pool.workers.length) {
+    for (let i = 0; i < WORKERS; i++) {
+      const w = new Worker("worker.js");
+      w.onmessage = (e) => {
+        const job = pool.pending.get(e.data.id);
+        pool.pending.delete(e.data.id);
+        pool.idle.push(w);
+        if (e.data.error) job.reject(new Error(e.data.error)); else job.resolve(e.data.json);
+        pump();
+      };
+      pool.workers.push(w);
+      pool.idle.push(w);
+    }
   }
-  const go = new window.Go();
-  const res = await fetch("r6-dissect.wasm");
-  if (!res.ok) throw new Error("r6-dissect.wasm is missing: run scripts/build-wasm.sh, or open a JSON export");
-  const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), go.importObject);
-  go.run(instance);
-  state.wasm = window.r6dissect;
-  return state.wasm;
+  return new Promise((resolve, reject) => {
+    pool.queue.push({ id: pool.nextId++, buffer, resolve, reject });
+    pump();
+  });
 }
 
-async function openFile(file) {
-  setStatus(`Reading ${file.name}…`);
-  try {
-    let round;
-    if (file.name.toLowerCase().endsWith(".rec")) {
-      const api = await loadWasm();
-      setStatus(`Parsing ${file.name} in the browser…`);
-      await new Promise((r) => setTimeout(r, 20)); // let the status paint
-      const out = api.parse(new Uint8Array(await file.arrayBuffer()), true);
-      if (out instanceof Error) throw out;
-      round = JSON.parse(out);
-    } else {
-      round = JSON.parse(await file.text());
+function pump() {
+  while (pool.idle.length && pool.queue.length) {
+    const job = pool.queue.shift();
+    pool.pending.set(job.id, job);
+    pool.idle.pop().postMessage({ id: job.id, buffer: job.buffer, movement: true }, [job.buffer]);
+    job.buffer = null;
+  }
+}
+
+// ---------- match: one or more rounds ----------
+
+// match.rounds: {file, label, number, status: queued|parsing|done|error, json, summary, error}
+const match = { rounds: [], current: -1, token: 0 };
+
+function roundNumberOf(name) {
+  const m = /-R(\d+)\.(rec|json)$/i.exec(name);
+  return m ? Number(m[1]) : null;
+}
+
+function openFiles(files) {
+  const rounds = [...files]
+    .filter((f) => /\.(rec|json)$/i.test(f.name))
+    .map((f) => ({ file: f, number: roundNumberOf(f.name), status: "queued", json: null, summary: null }))
+    .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.file.name.localeCompare(b.file.name));
+  if (!rounds.length) {
+    setStatus("No .rec or .json files there. Open a round replay, several rounds, or a match folder.");
+    return;
+  }
+  rounds.forEach((r, i) => { r.label = r.number != null ? `R${r.number}` : `#${i + 1}`; });
+  const token = ++match.token;
+  match.rounds = rounds;
+  match.current = -1;
+  renderRounds();
+  setStatus(rounds.length > 1 ? `Parsing ${rounds.length} rounds in the browser…` : `Parsing ${rounds[0].file.name} in the browser…`);
+  // Rounds queue in order, so the first one is ready first; the rest fill the round strip as they finish.
+  for (const r of rounds) loadRound(r, token);
+  selectRound(0);
+}
+
+function loadRound(r, token) {
+  if (r.promise) return r.promise;
+  r.promise = (async () => {
+    try {
+      if (/\.json$/i.test(r.file.name)) {
+        r.json = await r.file.text();
+      } else {
+        const buffer = await r.file.arrayBuffer();
+        if (token !== match.token) return;
+        r.status = "parsing";
+        renderRounds();
+        r.json = await parseInWorker(buffer);
+      }
+      if (token !== match.token) return;
+      r.summary = summarize(JSON.parse(r.json));
+      r.status = "done";
+    } catch (err) {
+      if (token !== match.token) return;
+      console.error(err);
+      r.status = "error";
+      r.error = err.message || String(err);
     }
-    await showRound(round, file.name);
+    renderRounds();
+    updateMatchStatus();
+  })();
+  return r.promise;
+}
+
+function cleanName(s) { return (s || "").replace(/​/g, "").trim(); }
+
+function summarize(round) {
+  const teams = (round.teams || []).map((t) => ({ name: cleanName(t.name), score: t.score, won: t.won, role: t.role }));
+  const winner = teams.find((t) => t.won);
+  return { site: cleanName(round.site), teams, winnerRole: winner ? winner.role : null };
+}
+
+async function selectRound(i) {
+  const r = match.rounds[i];
+  if (!r) return;
+  match.current = i;
+  renderRounds();
+  togglePlay(false);
+  const token = match.token;
+  if (r.status !== "done") setStatus(`Parsing ${r.file.name}…`);
+  await loadRound(r, token);
+  if (token !== match.token || match.current !== i) return;
+  if (r.status === "error") {
+    setStatus(`Could not open ${r.file.name}: ${r.error}`);
+    return;
+  }
+  try {
+    await showRound(JSON.parse(r.json), r.file.name);
+    updateMatchStatus();
   } catch (err) {
     console.error(err);
-    setStatus(`Could not open ${file.name}: ${err.message || err}`);
+    setStatus(`Could not open ${r.file.name}: ${err.message || err}`);
   }
+}
+
+function updateMatchStatus() {
+  if (match.rounds.length < 2 || !state.round) return;
+  const done = match.rounds.filter((r) => r.status === "done" || r.status === "error").length;
+  const r = match.rounds[match.current];
+  if (!r) return;
+  const base = `${r.label} of ${match.rounds.length}: ${state.round.map.name}, ${cleanName(state.round.site)}`;
+  setStatus(done < match.rounds.length ? `${base} · parsed ${done}/${match.rounds.length} rounds…` : base);
+}
+
+function renderRounds() {
+  const nav = $("rounds");
+  nav.hidden = match.rounds.length < 2;
+  if (nav.hidden) return;
+  // Match score from the last parsed round (team 0 and team 1 keep their index across rounds).
+  const last = [...match.rounds].reverse().find((r) => r.summary);
+  const head = $("matchScore");
+  const t = last && last.summary.teams;
+  head.textContent = t && t.length === 2 ? `${t[0].name} ${t[0].score} – ${t[1].score} ${t[1].name}` : "Match";
+  const list = $("roundList");
+  list.innerHTML = "";
+  match.rounds.forEach((r, i) => {
+    const b = document.createElement("button");
+    b.className = "round";
+    b.setAttribute("aria-pressed", String(i === match.current));
+    const s = r.summary;
+    const score = s && s.teams.length === 2 ? `${s.teams[0].score}–${s.teams[1].score}` : r.status === "error" ? "error" : "…";
+    b.innerHTML = `<span class="rl"></span><span class="rs"></span>`;
+    b.children[0].textContent = r.label;
+    b.children[1].textContent = score;
+    if (s && s.winnerRole) b.style.setProperty("--win", TEAM_COLORS[s.winnerRole] || "transparent");
+    b.title = s ? `${r.label}: ${s.site}${s.winnerRole ? ` · ${s.winnerRole} won` : ""}` : r.status === "error" ? r.error : `${r.label}: parsing`;
+    b.onclick = () => selectRound(i);
+    list.appendChild(b);
+  });
+}
+
+// Collects files from a drop, walking into folders.
+async function droppedFiles(dt) {
+  const entries = [...(dt.items || [])].map((it) => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return [...dt.files];
+  const out = [];
+  const walk = async (entry) => {
+    if (entry.isFile) {
+      out.push(await new Promise((res, rej) => entry.file(res, rej)));
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      for (;;) {
+        const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const e of batch) await walk(e);
+      }
+    }
+  };
+  for (const e of entries) await walk(e);
+  return out;
 }
 
 function setStatus(text) { $("status").textContent = text; }
@@ -114,7 +254,7 @@ async function showRound(round, name) {
   state.calibration = state.calibration || (await loadCalibration());
   const mapName = round.map && round.map.name;
   const cal = state.calibration.maps[mapName];
-  if (!cal) throw new Error(`no floor plan calibration for ${mapName} yet (see maps/README.md)`);
+  if (!cal) throw new Error(`no floor plan calibration for ${mapName} yet (see "Map calibration" in the README)`);
 
   const tickTime = buildTickClock(round);
   const headerPlayers = round.players || [];
@@ -141,12 +281,14 @@ async function showRound(round, name) {
   state.t = Math.max(state.tMin, Math.min(0, state.tMax)); // start of the action phase
   state.follow = null;
 
+  const sameMap = state.mapName === mapName;
+  state.mapName = mapName;
   const base = state.calibration._about.imageBase;
-  state.floors = cal.floors.map((f) => ({ ...f, img: null }));
-  await Promise.all(state.floors.map((f) => new Promise((resolve) => {
+  state.floors = cal.floors.map((f) => ({ ...f, img: imageCache.get(base + f.file) || null }));
+  await Promise.all(state.floors.map((f) => f.img ? null : new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => { f.img = img; resolve(); };
+    img.onload = () => { f.img = img; imageCache.set(base + f.file, img); resolve(); };
     img.onerror = () => resolve();
     img.src = base + f.file;
   })));
@@ -158,7 +300,7 @@ async function showRound(round, name) {
   renderFloors();
   renderPlayers();
   renderFeed(tickTime);
-  fitView();
+  if (!sameMap) fitView(); // keep the zoom between rounds of one match
   setStatus(`${name}: ${mapName}, round ${round.roundNumber != null ? round.roundNumber + 1 : "?"}, ${state.players.length} players`);
   draw();
 }
@@ -447,7 +589,9 @@ function togglePlay(on = !state.playing) {
   $("play").textContent = on ? "Pause" : "Play";
 }
 
-$("file").addEventListener("change", (e) => e.target.files[0] && openFile(e.target.files[0]));
+for (const id of ["file", "folder"]) {
+  $(id).addEventListener("change", (e) => { if (e.target.files.length) openFiles(e.target.files); e.target.value = ""; });
+}
 $("play").addEventListener("click", () => togglePlay());
 $("time").addEventListener("input", (e) => seek(Number(e.target.value)));
 for (const id of ["trails", "aim", "names", "others"]) $(id).addEventListener("change", draw);
@@ -456,6 +600,8 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
   if (e.code === "ArrowRight") seek(state.t + 1);
   if (e.code === "ArrowLeft") seek(state.t - 1);
+  if (e.code === "BracketRight" || e.code === "PageDown") selectRound(match.current + 1);
+  if (e.code === "BracketLeft" || e.code === "PageUp") selectRound(match.current - 1);
   if (/^Digit[1-9]$/.test(e.code)) { const i = Number(e.code.slice(5)) - 1; if (i < state.floors.length) { state.follow = null; setFloor(i); } }
 });
 
@@ -465,8 +611,7 @@ stage.addEventListener("dragleave", () => $("drop").classList.remove("over"));
 stage.addEventListener("drop", (e) => {
   e.preventDefault();
   $("drop").classList.remove("over");
-  const f = e.dataTransfer.files[0];
-  if (f) openFile(f);
+  droppedFiles(e.dataTransfer).then(openFiles, (err) => setStatus(`Could not read the drop: ${err.message || err}`));
 });
 
 let drag = null;

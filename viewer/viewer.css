@@ -28,8 +28,8 @@ body {
   background: var(--bg);
   color: var(--ink);
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
+  display: flex;
+  flex-direction: column;
 }
 code { font-size: 12px; }
 .bar, .timeline {
@@ -46,7 +46,7 @@ code { font-size: 12px; }
 }
 .btn:hover { border-color: var(--accent); }
 select { font: inherit; padding: 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
-.layout { display: grid; grid-template-columns: 1fr 280px; min-height: 0; }
+.layout { display: grid; grid-template-columns: 1fr 280px; min-height: 0; flex: 1; }
 .stage { position: relative; background: var(--map-bg); min-height: 0; overflow: hidden; }
 canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 canvas.dragging { cursor: grabbing; }
@@ -80,7 +80,25 @@ canvas.dragging { cursor: grabbing; }
 .marks { position: absolute; left: 0; right: 0; top: -6px; height: 6px; pointer-events: none; }
 .marks span { position: absolute; width: 2px; height: 6px; background: var(--muted); }
 .marks span.plant { background: #c93; }
+.rounds {
+  display: flex; align-items: center; gap: 12px; padding: 6px 16px;
+  background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto;
+}
+.rounds[hidden] { display: none; }
+.match-score { font-weight: 600; white-space: nowrap; }
+.round-list { display: flex; gap: 4px; }
+.round {
+  --win: transparent;
+  display: grid; justify-items: center; min-width: 44px; padding: 3px 6px 2px;
+  border: 1px solid var(--line); border-bottom: 3px solid var(--win); border-radius: 6px;
+  background: var(--bg); color: var(--ink); font: inherit; cursor: pointer;
+}
+.round:hover { border-color: var(--accent); border-bottom-color: var(--win); }
+.round[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: -1px; }
+.round .rl { font-size: 12px; font-weight: 600; }
+.round .rs { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
+  body { height: auto; }
   .layout { grid-template-columns: 1fr; grid-template-rows: 60vh auto; }
   .side { border-left: 0; border-top: 1px solid var(--line); }
 }

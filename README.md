@@ -2,7 +2,7 @@
 
 Replay parser, CLI and 2D round viewer for Rainbow Six Siege match replays (`.rec`, the Dissect format).
 
-**Try the viewer: [nicktstewart.github.io/r6-dissect](https://nicktstewart.github.io/r6-dissect/)**. Drop a round's `.rec` onto the map.
+**Try the viewer: [nicktstewart.github.io/r6-dissect](https://nicktstewart.github.io/r6-dissect/)**. Drop a match folder or a round's `.rec` onto the map.
 
 This fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) reads far more of the replay
 than the header and kill feed: every player's position, facing, camera aim and stance on every update, exact
@@ -87,8 +87,13 @@ static page with no build step and no dependencies.
 ```bash
 sh scripts/build-wasm.sh          # builds viewer/r6-dissect.wasm and copies wasm_exec.js
 python -m http.server 8000        # from the repository root
-# open http://localhost:8000/viewer/ and drop a .rec or a JSON export onto the map
+# open http://localhost:8000/viewer/ and drop a match folder, .rec files or JSON exports onto the map
 ```
+
+Open a whole match folder (`Match-...` with its `-R01.rec`, `-R02.rec`, ...) with **Open match folder**
+or by dropping it on the map. The first round opens as soon as it is parsed (a few seconds) while the rest
+parse in the background in Web Workers, and a round strip shows each round's score and winning side. `[`
+and `]` (or Page Up and Page Down) step between rounds, keeping the zoom.
 
 It draws each player with team colour, aim line, stance (dot size), name and operator, with 5-second
 trails, deaths, and plant and disable spots. Space plays and pauses, arrow keys step one second, 1 to 9

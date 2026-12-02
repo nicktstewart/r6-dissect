@@ -9,16 +9,21 @@
 <body>
 <header class="bar">
   <strong class="title">r6-dissect viewer</strong>
-  <label class="btn">Open .rec or .json<input id="file" type="file" accept=".rec,.json" hidden></label>
-  <span id="status" class="status">Drop a round replay (.rec) or an export from <code>r6-dissect -m</code>.</span>
+  <label class="btn">Open rounds<input id="file" type="file" accept=".rec,.json" multiple hidden></label>
+  <label class="btn">Open match folder<input id="folder" type="file" webkitdirectory multiple hidden></label>
+  <span id="status" class="status">Drop a match folder, round replays (.rec) or exports from <code>r6-dissect -m</code>.</span>
   <a class="link" href="https://github.com/nicktstewart/r6-dissect">GitHub</a>
 </header>
+<nav id="rounds" class="rounds" hidden aria-label="Rounds">
+  <span id="matchScore" class="match-score"></span>
+  <div id="roundList" class="round-list"></div>
+</nav>
 <main class="layout">
   <section class="stage">
     <div id="floors" class="floors"></div>
     <canvas id="map"></canvas>
     <div id="drop" class="drop">
-      <p><strong>Drop a .rec or .json here</strong></p>
+      <p><strong>Drop a match folder, or a .rec or .json, here</strong></p>
       <p>Replays are parsed in your browser. Nothing is uploaded.</p>
     </div>
   </section>
