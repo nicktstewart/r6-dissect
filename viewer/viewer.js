@@ -175,7 +175,8 @@ function updateMatchStatus() {
   const r = match.rounds[match.current];
   if (!r) return;
   const base = `${r.label} of ${match.rounds.length}: ${state.round.map.name}, ${cleanName(state.round.site)}`;
-  setStatus(done < match.rounds.length ? `${base} · parsed ${done}/${match.rounds.length} rounds…` : base);
+  const grid = state.floors.length === 1 && state.floors[0].grid ? " · no floor plan yet: all floors on a 5 m grid" : "";
+  setStatus((done < match.rounds.length ? `${base} · parsed ${done}/${match.rounds.length} rounds…` : base) + grid);
 }
 
 function renderRounds() {
@@ -258,7 +259,6 @@ async function showRound(round, name) {
   state.calibration = state.calibration || (await loadCalibration());
   const mapName = round.map && round.map.name;
   const cal = state.calibration.maps[mapName];
-  if (!cal) throw new Error(`no floor plan calibration for ${mapName} yet (see "Map calibration" in the README)`);
 
   const tickTime = buildTickClock(round);
   const headerPlayers = round.players || [];
@@ -288,7 +288,8 @@ async function showRound(round, name) {
   const sameMap = state.mapName === mapName;
   state.mapName = mapName;
   const base = state.calibration._about.imageBase;
-  state.floors = cal.floors.map((f) => ({ ...f, img: imageCache.get(base + f.file) || null }));
+  const keepGrid = !cal && sameMap && state.floors.length === 1 && state.floors[0].grid; // same grid across a match's rounds
+  state.floors = cal ? cal.floors.map((f) => ({ ...f, img: imageCache.get(base + f.file) || null })) : keepGrid ? state.floors : [gridFloor(state.players)];
   await Promise.all(state.floors.map((f) => f.img ? null : new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
@@ -305,8 +306,25 @@ async function showRound(round, name) {
   renderPlayers();
   renderFeed(tickTime);
   if (!sameMap) fitView(); // keep the zoom between rounds of one match
-  setStatus(`${name}: ${mapName}, round ${round.roundNumber != null ? round.roundNumber + 1 : "?"}, ${state.players.length} players`);
+  setStatus(`${name}: ${mapName}, round ${round.roundNumber != null ? round.roundNumber + 1 : "?"}, ${state.players.length} players` +
+    (cal ? "" : ` (no floor plan for ${mapName} yet: all floors on a 5 m grid)`));
   draw();
+}
+
+// gridFloor is the stand-in for a map without a calibrated floor plan: every floor on one plain grid,
+// 20 px per metre, sized to the players' positions.
+function gridFloor(players) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of players) for (const s of p.samples) {
+    minX = Math.min(minX, s.x); maxX = Math.max(maxX, s.x); minY = Math.min(minY, s.y); maxY = Math.max(maxY, s.y);
+  }
+  const ppm = 20, margin = 30; // metres around the positions (room for other rounds of the match)
+  const x0 = minX - margin, x1 = maxX + margin, y0 = minY - margin, y1 = maxY + margin;
+  return {
+    name: "All floors", z: [null, null], img: null, grid: 5 * ppm,
+    matrix: [[ppm, 0], [0, -ppm]], offset: [-x0 * ppm, y1 * ppm],
+    width: (x1 - x0) * ppm, height: (y1 - y0) * ppm,
+  };
 }
 
 function floorOf(z) {
@@ -373,10 +391,22 @@ function resize() {
 
 function fitView() {
   const f = state.floors[state.floor];
-  if (!f || !f.img) return;
+  if (!f || !(f.img || f.grid)) return;
+  const w = f.img ? f.img.width : f.width, h = f.img ? f.img.height : f.height;
   const r = canvas.getBoundingClientRect();
-  const s = Math.min(r.width / f.img.width, r.height / f.img.height) * 0.95;
-  state.view = { scale: s, x: (r.width - f.img.width * s) / 2, y: (r.height - f.img.height * s) / 2 };
+  const s = Math.min(r.width / w, r.height / h) * 0.95;
+  state.view = { scale: s, x: (r.width - w * s) / 2, y: (r.height - h * s) / 2 };
+}
+
+function drawGrid(floor, px) {
+  ctx.fillStyle = getComputedStyle(document.body).getPropertyValue("--grid-bg").trim() || "#1d2126";
+  ctx.fillRect(0, 0, floor.width, floor.height);
+  ctx.strokeStyle = getComputedStyle(document.body).getPropertyValue("--grid-line").trim() || "rgba(255,255,255,0.08)";
+  ctx.lineWidth = px;
+  ctx.beginPath();
+  for (let x = 0; x <= floor.width; x += floor.grid) { ctx.moveTo(x, 0); ctx.lineTo(x, floor.height); }
+  for (let y = 0; y <= floor.height; y += floor.grid) { ctx.moveTo(0, y); ctx.lineTo(floor.width, y); }
+  ctx.stroke();
 }
 
 function draw() {
@@ -389,6 +419,7 @@ function draw() {
   ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
   if (floor.img) ctx.drawImage(floor.img, 0, 0);
   const px = 1 / v.scale; // one screen pixel in image units
+  if (floor.grid) drawGrid(floor, px);
 
   const opts = { trails: $("trails").checked, aim: $("aim").checked, names: $("names").checked, others: $("others").checked };
 

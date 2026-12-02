@@ -591,6 +591,76 @@
      ]
     }
    ]
+  },
+  "ConsulateY10": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/consulate/b1.jpg",
+     "z": [
+      null,
+      1.5
+     ],
+     "matrix": [
+      [
+       78.0,
+       0
+      ],
+      [
+       0,
+       -78.0
+      ]
+     ],
+     "offset": [
+      2186.0,
+      2992.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/consulate/1f.jpg",
+     "z": [
+      1.5,
+      5.5
+     ],
+     "matrix": [
+      [
+       78.0,
+       0
+      ],
+      [
+       0,
+       -78.0
+      ]
+     ],
+     "offset": [
+      2154.0,
+      2960.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/consulate/2f.jpg",
+     "z": [
+      5.5,
+      null
+     ],
+     "matrix": [
+      [
+       78.0,
+       0
+      ],
+      [
+       0,
+       -78.0
+      ]
+     ],
+     "offset": [
+      2170.0,
+      2938.0
+     ]
+    }
+   ]
   }
  }
 }
