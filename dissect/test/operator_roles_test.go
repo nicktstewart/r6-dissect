@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/redraskal/r6-dissect/dissect"
+	"github.com/nicktstewart/r6-dissect/dissect"
 	"golang.org/x/tools/go/packages"
 )
 

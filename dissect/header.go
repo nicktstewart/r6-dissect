@@ -53,9 +53,10 @@ type Player struct {
 	RoleName     string   `json:"roleName,omitempty"`
 	RolePortrait int      `json:"rolePortrait,omitempty"`
 	Spawn        string   `json:"spawn,omitempty"`
-	DissectID    []byte   `json:"-" deep:"-"` // dissect player id at end of packet (4 bytes)
+	Role         TeamRole `json:"role,omitempty"`             // the side of the player's team this round
+	Loadout      *Loadout `json:"loadout,omitempty" deep:"-"` // Y11S2+, see loadout.go
+	DissectID    []byte   `json:"-" deep:"-"`                 // dissect player id at end of packet (4 bytes)
 	uiID         uint64   `json:"-" deep:"-"`
-	gameVersion  string   `json:"-" deep:"-"`
 }
 
 type stringerIntMarshal struct {
@@ -216,6 +217,7 @@ const (
 	Rauora      Operator = 386098331923
 	Denari      Operator = 374667787937
 	SolidSnake  Operator = 444310693746
+	Noor        Operator = 456757346397
 )
 
 // duplicated code here could be avoided by defining a generic function accepting any Number type.
@@ -271,7 +273,7 @@ func (i *Map) UnmarshalJSON(data []byte) (err error) {
 
 func (i Operator) MarshalJSON() (text []byte, err error) {
 	return json.Marshal(stringerIntMarshal{
-		Name: i.String(),
+		Name: i.Name(),
 		ID:   int(i),
 	})
 }
@@ -515,9 +517,6 @@ func (r *Reader) readHeader() (Header, error) {
 	}
 	// Add match id
 	h.MatchID = props["id"]
-	for i := range h.Players {
-		h.Players[i].gameVersion = h.GameVersion
-	}
 	if h.CodeVersion >= Y11S2 {
 		h.resolveHeaderOperators()
 	}
@@ -545,7 +544,7 @@ func (r *Reader) readHeader() (Header, error) {
 		}
 		h.Teams[1].StartingScore = n
 	}
-
+	h.resolveTeamRoles()
 	return h, nil
 }
 
@@ -569,24 +568,67 @@ func (r *Reader) deriveTeamRoles() {
 		}
 	}
 	r.Header.Players = players
-	for _, p := range r.Header.Players {
+	r.Header.resolveTeamRoles()
+}
+
+// resolveTeamRoles sets each team's role, and every player's, from the operators the players picked:
+// in competitive play every operator belongs to one side. All players vote (Recruit and operators
+// without a known side abstain): an attacker on team 0 or a defender on team 1 votes for team 0
+// attacking, the reverse for team 1 attacking, so one misread operator cannot flip a round. Without
+// any vote the header's alliance decides (3 attack, 4 defense in every pro player checked; 0 when
+// not recorded). Teams swap
+// sides between rounds (halftime, overtime), never within one, so this is per round.
+func (h *Header) resolveTeamRoles() {
+	score := 0
+	alliance := 0
+	for _, p := range h.Players {
+		if p.TeamIndex != 0 && p.TeamIndex != 1 {
+			continue
+		}
+		sign := 1 - 2*p.TeamIndex // +1 for team 0, -1 for team 1
+		switch p.Alliance {
+		case 3:
+			alliance += sign
+		case 4:
+			alliance -= sign
+		}
 		if p.Operator == Recruit {
 			continue
 		}
-		role, ok := p.Operator.RoleForGameVersion(p.gameVersion)
-		if !ok {
+		switch p.Operator.Role() {
+		case Attack:
+			score += sign
+		case Defense:
+			score -= sign
+		}
+	}
+	if score == 0 {
+		score = alliance
+	}
+	if score == 0 {
+		return // keep whatever roles are set
+	}
+	attacker := 0
+	if score < 0 {
+		attacker = 1
+	}
+	if h.Teams[attacker].Role != "" && h.Teams[attacker].Role != Attack {
+		log.Warn().Int("team", attacker).Str("was", string(h.Teams[attacker].Role)).Msg("team role corrected from operators")
+	}
+	h.Teams[attacker].Role = Attack
+	h.Teams[attacker^1].Role = Defense
+	for i, p := range h.Players {
+		if p.TeamIndex != 0 && p.TeamIndex != 1 {
 			continue
 		}
-		teamIndex := p.TeamIndex
-		oppositeTeamIndex := teamIndex ^ 1
-		if role == Attack {
-			r.Header.Teams[teamIndex].Role = Attack
-			r.Header.Teams[oppositeTeamIndex].Role = Defense
-		} else {
-			r.Header.Teams[teamIndex].Role = Defense
-			r.Header.Teams[oppositeTeamIndex].Role = Attack
+		role := h.Teams[p.TeamIndex].Role
+		h.Players[i].Role = role
+		if opRole := p.Operator.Role(); opRole != "" && p.Operator != Recruit && opRole != role {
+			log.Warn().Str("username", p.Username).Str("operator", p.Operator.Name()).Str("team", string(role)).Msg("operator side differs from team role")
 		}
-		break
+		if role == Defense && h.Site != "" {
+			h.Players[i].Spawn = h.Site // defenders start at the site, not at a named spawn
+		}
 	}
 }
 

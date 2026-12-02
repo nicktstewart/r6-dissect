@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>r6-dissect viewer</title>
+<link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+<header class="bar">
+  <strong class="title">r6-dissect viewer</strong>
+  <label class="btn">Open .rec or .json<input id="file" type="file" accept=".rec,.json" hidden></label>
+  <span id="status" class="status">Drop a round replay (.rec) or an export from <code>r6-dissect -m</code>.</span>
+  <a class="link" href="https://github.com/nicktstewart/r6-dissect">GitHub</a>
+</header>
+<main class="layout">
+  <section class="stage">
+    <div id="floors" class="floors"></div>
+    <canvas id="map"></canvas>
+    <div id="drop" class="drop">
+      <p><strong>Drop a .rec or .json here</strong></p>
+      <p>Replays are parsed in your browser. Nothing is uploaded.</p>
+    </div>
+  </section>
+  <aside class="side">
+    <h2>Players</h2>
+    <ol id="players" class="players"></ol>
+    <h2>Kill feed</h2>
+    <ol id="feed" class="feed"></ol>
+    <h2>Options</h2>
+    <label><input id="trails" type="checkbox" checked> Trails (5 s)</label>
+    <label><input id="aim" type="checkbox" checked> Aim lines</label>
+    <label><input id="names" type="checkbox" checked> Names</label>
+    <label><input id="others" type="checkbox" checked> Players on other floors (faded)</label>
+  </aside>
+</main>
+<footer class="timeline">
+  <button id="play" class="btn" title="Play / pause (space)">Play</button>
+  <select id="speed" title="Speed">
+    <option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option><option value="16">16×</option>
+  </select>
+  <span id="clock" class="clock">–</span>
+  <div class="track">
+    <div id="marks" class="marks"></div>
+    <input id="time" type="range" min="0" max="1" step="0.01" value="0">
+  </div>
+</footer>
+<script src="viewer.js"></script>
+</body>
+</html>

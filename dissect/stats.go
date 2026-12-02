@@ -94,11 +94,26 @@ func (r *Reader) PlayerStats() []PlayerRoundStats {
 		stats = append(stats, PlayerRoundStats{
 			Username:  p.Username,
 			TeamIndex: p.TeamIndex,
-			Operator:  p.Operator.NameForGameVersion(p.gameVersion),
+			Operator:  p.Operator.Name(),
 			Assists:   int(scorePlayer.AssistsFromRound),
 			Score:     int(scorePlayer.Score),
 		})
 		index[p.Username] = i
+	}
+	// Decoded scoreboard rows (Y11S2+) replace the marker-based values: the round's assists are the
+	// change in the row, the score is the match total shown in game.
+	for _, row := range r.ScoreboardRows {
+		if i, ok := index[row.Username]; ok {
+			stats[i].Assists = row.Round().Assists
+			stats[i].Score = row.End.Score
+		}
+	}
+	// credited returns the index of the player the scoreboard credits with the kill (or fallback).
+	credited := func(a MatchUpdate, fallback int) int {
+		if c, ok := index[a.CreditedTo]; ok && a.CreditedTo != "" {
+			return c
+		}
+		return fallback
 	}
 	lastDeath := -1
 	for _, a := range r.MatchFeedback {
@@ -106,12 +121,20 @@ func (r *Reader) PlayerStats() []PlayerRoundStats {
 		if !ok {
 			continue
 		}
-		if a.Type == Kill {
-			stats[i].Kills += 1
-			if a.Headshot != nil && *a.Headshot {
-				stats[i].Headshots += 1
+		if a.Type == Kill && a.TeamKill {
+			if targetIndex, ok := index[a.Target]; ok {
+				stats[targetIndex].Died = true
+				lastDeath = targetIndex
 			}
-			stats[i].HeadshotPercentage = headshotPercentage(stats[i].Headshots, stats[i].Kills)
+		} else if a.Type == Kill {
+			// Kills as on the in-game scoreboard: credited to the player who downed the victim.
+			// The headshot goes with the credited kill, so the percentage stays within 100.
+			killer := credited(a, i)
+			stats[killer].Kills += 1
+			if a.Headshot != nil && *a.Headshot {
+				stats[killer].Headshots += 1
+			}
+			stats[killer].HeadshotPercentage = headshotPercentage(stats[killer].Headshots, stats[killer].Kills)
 			if targetIndex, ok := index[a.Target]; ok {
 				stats[targetIndex].Died = true
 				lastDeath = targetIndex
@@ -119,6 +142,12 @@ func (r *Reader) PlayerStats() []PlayerRoundStats {
 		} else if a.Type == Death {
 			stats[i].Died = true
 			lastDeath = i
+			if a.CreditedTo != "" {
+				if killer := credited(a, -1); killer >= 0 {
+					stats[killer].Kills += 1
+					stats[killer].HeadshotPercentage = headshotPercentage(stats[killer].Headshots, stats[killer].Kills)
+				}
+			}
 		}
 	}
 	// Calculates 1vX

@@ -1,0 +1,271 @@
+package dissect
+
+import (
+	"encoding/binary"
+	"math"
+	"slices"
+	"sort"
+
+	"github.com/rs/zerolog/log"
+)
+
+// Player lists before the entity stream are chains of entries
+//
+//	[u64 player ID][u8 type][u8 mask][header rest][fields by mask bit]
+//
+// The header is [type][mask][0xFF], or [type][mask][u8 slot][u8][0xFF] when type has both 0x08 and 0x10
+// set (0x39, 0xF9). The mask selects the fields that follow, in this order:
+//
+//	0x01  [u8][u64 entity] the drone slot (one more u8 before the entity when type has 0x80)
+//	0x10  8 bytes, not decoded
+//	0x04  [u64 entity] the character slot: the body the player controls, 0 when cleared
+//
+// Over 60 pro rounds every decoded character slot named the player's own character (or, for Skopos,
+// one of her two shells) and never another player's. See docs/FORMAT.md.
+
+// bodyLink is a character slot assignment: from tick on the player controls entity (0: none).
+type bodyLink struct {
+	tick   int
+	entity uint64
+}
+
+// characterSlot decodes the character slot of the entry starting at o, right after a player ID.
+func characterSlot(b []byte, o int) (uint64, bool) {
+	if o+3 > len(b) {
+		return 0, false
+	}
+	kind, mask := b[o], b[o+1]
+	header := 3
+	if kind&0x18 == 0x18 {
+		header = 5
+	}
+	// Bits 0x02, 0x08, 0x40 and 0x80 have not been seen with a character slot; their fields are unknown.
+	if o+header > len(b) || b[o+header-1] != 0xFF || mask&0x04 == 0 || mask&0xCA != 0 {
+		return 0, false
+	}
+	p := o + header
+	if mask&0x01 != 0 {
+		p += 1 + 8
+		if kind&0x80 != 0 {
+			p++
+		}
+	}
+	if mask&0x10 != 0 {
+		p += 8
+	}
+	if p+8 > len(b) {
+		return 0, false
+	}
+	v := binary.LittleEndian.Uint64(b[p:])
+	if v != 0 && !isEntityID(v) {
+		return 0, false
+	}
+	return v, true
+}
+
+func isEntityID(v uint64) bool {
+	return v>>32 == 0 && v>>24 == 0xF0
+}
+
+// bodyLinks returns each player's character slot assignments in file order (which is tick order).
+func (r *Reader) bodyLinks(streamStart int) [][]bodyLink {
+	links := make([][]bodyLink, len(r.Header.Players))
+	if streamStart < 0 {
+		streamStart = len(r.b)
+	}
+	id := make([]byte, 8)
+	for playerIndex, player := range r.Header.Players {
+		if player.ID == 0 {
+			continue
+		}
+		binary.LittleEndian.PutUint64(id, player.ID)
+		for i := indexFrom(r.b, id, 0); i >= 0 && i < streamStart; i = indexFrom(r.b, id, i+1) {
+			if entity, ok := characterSlot(r.b, i+8); ok {
+				links[playerIndex] = append(links[playerIndex], bodyLink{tickBefore(r.b, i), entity})
+			}
+		}
+	}
+	return links
+}
+
+// bodies is the result of linking players to the entities they control.
+type bodies struct {
+	owner map[uint64]int // entity → header player index
+	// control holds the character slot timeline of players who switch between several bodies
+	// (Skopos and her two shells); a sample of such a body counts only while it is controlled.
+	control map[int][]bodyLink
+	// listed marks entities named in a character slot (not found by the fallback heuristic).
+	listed map[uint64]bool
+}
+
+// controlled returns the body a multi-body player controls at tick (0: none).
+func controlled(links []bodyLink, tick int) uint64 {
+	k := sort.Search(len(links), func(i int) bool { return links[i].tick > tick }) - 1
+	if k < 0 {
+		return links[0].entity
+	}
+	return links[k].entity
+}
+
+// linkBodies links players to their bodies. The character slot of the player lists decides when a
+// player has one; players without one fall back to the older heuristic (movementOwners).
+func (r *Reader) linkBodies(positions map[uint64]int) bodies {
+	streamStart := indexFrom(r.b, movementMarker, 0)
+	links := r.bodyLinks(streamStart)
+	res := bodies{owner: make(map[uint64]int), control: make(map[int][]bodyLink), listed: make(map[uint64]bool)}
+	claimed := make(map[uint64]int)
+	for playerIndex, ls := range links {
+		for _, l := range ls {
+			if l.entity == 0 {
+				continue
+			}
+			if other, ok := claimed[l.entity]; ok && other != playerIndex {
+				claimed[l.entity] = -1
+				continue
+			}
+			claimed[l.entity] = playerIndex
+		}
+	}
+	linked := make([]bool, len(r.Header.Players))
+	for playerIndex, ls := range links {
+		var distinct []uint64
+		seen := make(map[uint64]bool)
+		for _, l := range ls {
+			if l.entity != 0 && !seen[l.entity] && claimed[l.entity] == playerIndex {
+				seen[l.entity] = true
+				distinct = append(distinct, l.entity)
+			}
+		}
+		if len(distinct) == 0 {
+			continue
+		}
+		linked[playerIndex] = true
+		for _, e := range distinct {
+			res.owner[e] = playerIndex
+			res.listed[e] = true
+		}
+		if len(distinct) > 1 {
+			res.control[playerIndex] = ls
+		}
+	}
+	for entity, playerIndex := range claimed {
+		if playerIndex < 0 {
+			log.Debug().Hex("entity", []byte{byte(entity >> 24), byte(entity >> 16), byte(entity >> 8), byte(entity)}).Msg("movement: character slot claimed by two players")
+		}
+	}
+	// Fallback for players without a character slot. It never takes a listed entity, nor one spawned
+	// as another class than the listed bodies (it linked attackers to their prep drones).
+	taken := make(map[uint64]int, len(claimed))
+	for entity, playerIndex := range claimed {
+		taken[entity] = playerIndex
+	}
+	if needed := slices.Contains(linked, false); needed {
+		kinds := make(map[int]bool)
+		spawned := r.readSpawns()
+		for _, s := range spawned {
+			if res.listed[s.entity] {
+				kinds[s.kind] = true
+			}
+		}
+		for _, s := range spawned {
+			if s.kind == spawnKindDrone || len(kinds) > 0 && !kinds[s.kind] {
+				taken[s.entity] = -1
+			}
+		}
+	}
+	for entity, playerIndex := range r.movementOwners(positions, linked, taken) {
+		res.owner[entity] = playerIndex
+	}
+	return res
+}
+
+// multiBodyKey is the entity a multi-body track is filed under: the first body controlled.
+func multiBodyKey(links []bodyLink) uint64 {
+	return multiBodies(links)[0]
+}
+
+func multiBodies(links []bodyLink) []uint64 {
+	var out []uint64
+	seen := make(map[uint64]bool)
+	for _, l := range links {
+		if l.entity != 0 && !seen[l.entity] {
+			seen[l.entity] = true
+			out = append(out, l.entity)
+		}
+	}
+	return out
+}
+
+// addStaticBodies gives a listed body that never sent a position update a track of one sample at its
+// spawn position, such as an attacker who had not moved when the recording ended.
+func (r *Reader) addStaticBodies(tracks map[uint64]*PlayerMovement, links bodies, tickAt func(int) int, clock roundClock) {
+	missing := make(map[uint64]bool)
+	for entity, playerIndex := range links.owner {
+		if _, multi := links.control[playerIndex]; multi || !links.listed[entity] || tracks[entity] != nil {
+			continue
+		}
+		missing[entity] = true
+	}
+	if len(missing) == 0 {
+		return
+	}
+	for entity, sample := range r.spawnSamples(missing, tickAt, clock) {
+		player := r.Header.Players[links.owner[entity]]
+		tracks[entity] = &PlayerMovement{Username: player.Username, TeamIndex: player.TeamIndex, Entity: entity, Static: true, Samples: []MovementSample{sample}}
+	}
+}
+
+// spawnSample returns a sample at an entity's spawn position, for a body that never sent a position
+// update (a player who did not move before the recording ended).
+func (r *Reader) spawnSamples(entities map[uint64]bool, tickAt func(int) int, clock roundClock) map[uint64]MovementSample {
+	out := make(map[uint64]MovementSample)
+	for _, s := range r.readSpawns() {
+		if !entities[s.entity] || s.offset+44 > len(r.b) {
+			continue
+		}
+		if !isWorldCoordinate(s.pos.X, s.pos.Y, s.pos.Z) || s.pos.Z < hiddenZ {
+			continue
+		}
+		tick := tickAt(s.offset)
+		if tick < 0 {
+			continue
+		}
+		var yaw float32
+		if qz, qw := float32At(r.b, s.offset+36), float32At(r.b, s.offset+40); isUnitish(qz, qw) {
+			yaw = facing(2 * math.Atan2(float64(qz), float64(qw)))
+		}
+		phase, timer, elapsed := clock.at(tick)
+		out[s.entity] = MovementSample{Tick: tick, Phase: phase, Clock: timer, Time: elapsed, X: s.pos.X, Y: s.pos.Y, Z: s.pos.Z, Yaw: yaw}
+	}
+	return out
+}
+
+// dropOutOfOrder removes samples whose tick is later than a sample after them. Updates come in tick
+// order, so such a tick is wrong: in some rounds the block holding the opening entity snapshot carries a
+// coincidental header (tick 18,542 where the next blocks have ticks 256 and 10), which put a body's first
+// position at a time it was not there and made the death trim drop the whole track.
+func dropOutOfOrder(tracks map[uint64]*PlayerMovement) {
+	for _, track := range tracks {
+		s := track.Samples
+		keep := make([]bool, len(s))
+		least := math.MaxInt
+		dropped := false
+		for k := len(s) - 1; k >= 0; k-- {
+			keep[k] = s[k].Tick <= least
+			if !keep[k] {
+				dropped = true
+			}
+			least = min(least, s[k].Tick)
+		}
+		if !dropped {
+			continue
+		}
+		out := s[:0]
+		for k, sample := range s {
+			if keep[k] {
+				out = append(out, sample)
+			}
+		}
+		track.Samples = out
+	}
+}

@@ -1,0 +1,596 @@
+{
+ "_about": {
+  "description": "World (replay metres) to floor-plan pixel transform per map and floor, for the floor plans published in the siegemaps repository (github.com/nicktstewart/siegemaps, assets/map-sources). The images are not part of this repository.",
+  "imageBase": "https://raw.githubusercontent.com/nicktstewart/siegemaps/main/",
+  "formula": "px = matrix[0][0]*x + matrix[0][1]*y + offset[0]; py = matrix[1][0]*x + matrix[1][1]*y + offset[1]  (pixel origin top-left, y down; world y is north/up, so matrix[1][1] is negative)",
+  "floorSelection": "a sample belongs to the floor whose z range [lo, hi) contains its z; null = open end"
+ },
+ "maps": {
+  "ChaletY10": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/chalet/b1.jpg",
+     "z": [
+      null,
+      -1.5
+     ],
+     "matrix": [
+      [
+       63.0,
+       0
+      ],
+      [
+       0,
+       -63.0
+      ]
+     ],
+     "offset": [
+      2347.9,
+      1744.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/chalet/1f.jpg",
+     "z": [
+      -1.5,
+      2.5
+     ],
+     "matrix": [
+      [
+       63.0,
+       0
+      ],
+      [
+       0,
+       -63.0
+      ]
+     ],
+     "offset": [
+      2347.9,
+      1744.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/chalet/2f.jpg",
+     "z": [
+      2.5,
+      null
+     ],
+     "matrix": [
+      [
+       63.0,
+       0
+      ],
+      [
+       0,
+       -63.0
+      ]
+     ],
+     "offset": [
+      2347.9,
+      1744.0
+     ]
+    }
+   ]
+  },
+  "VillaY10": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/villa/b1.jpg",
+     "z": [
+      null,
+      8.0
+     ],
+     "matrix": [
+      [
+       53.28,
+       0
+      ],
+      [
+       0,
+       -53.28
+      ]
+     ],
+     "offset": [
+      -1046.3999999999999,
+      1017.5999999999999
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/villa/1f.jpg",
+     "z": [
+      8.0,
+      12.3
+     ],
+     "matrix": [
+      [
+       55.5,
+       0
+      ],
+      [
+       0,
+       -55.5
+      ]
+     ],
+     "offset": [
+      -1090.0,
+      1060.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/villa/2f.jpg",
+     "z": [
+      12.3,
+      null
+     ],
+     "matrix": [
+      [
+       55.5,
+       0
+      ],
+      [
+       0,
+       -55.5
+      ]
+     ],
+     "offset": [
+      -1090.0,
+      1060.0
+     ]
+    }
+   ]
+  },
+  "NighthavenLabsY10": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/nighthaven-labs/b1.jpg",
+     "z": [
+      null,
+      29.75
+     ],
+     "matrix": [
+      [
+       60.0,
+       0
+      ],
+      [
+       0,
+       -60.0
+      ]
+     ],
+     "offset": [
+      220.0,
+      2079.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/nighthaven-labs/1f.jpg",
+     "z": [
+      29.75,
+      34.25
+     ],
+     "matrix": [
+      [
+       60.0,
+       0
+      ],
+      [
+       0,
+       -60.0
+      ]
+     ],
+     "offset": [
+      220.0,
+      2079.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/nighthaven-labs/2f.jpg",
+     "z": [
+      34.25,
+      null
+     ],
+     "matrix": [
+      [
+       60.0,
+       0
+      ],
+      [
+       0,
+       -60.0
+      ]
+     ],
+     "offset": [
+      220.0,
+      2079.0
+     ]
+    }
+   ]
+  },
+  "KafeDostoyevskyY10": {
+   "floors": [
+    {
+     "name": "1F",
+     "file": "assets/map-sources/kafe/1f.jpg",
+     "z": [
+      null,
+      2.0
+     ],
+     "matrix": [
+      [
+       89.0,
+       0
+      ],
+      [
+       0,
+       -89.0
+      ]
+     ],
+     "offset": [
+      3883.5,
+      1631.6
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/kafe/2f.jpg",
+     "z": [
+      2.0,
+      6.3
+     ],
+     "matrix": [
+      [
+       89.0,
+       0
+      ],
+      [
+       0,
+       -89.0
+      ]
+     ],
+     "offset": [
+      3883.5,
+      1631.6
+     ]
+    },
+    {
+     "name": "3F",
+     "file": "assets/map-sources/kafe/3f.jpg",
+     "z": [
+      6.3,
+      null
+     ],
+     "matrix": [
+      [
+       89.0,
+       0
+      ],
+      [
+       0,
+       -89.0
+      ]
+     ],
+     "offset": [
+      3883.5,
+      1631.6
+     ]
+    }
+   ]
+  },
+  "BankY10": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/bank/b1.jpg",
+     "z": [
+      null,
+      -2.0
+     ],
+     "matrix": [
+      [
+       55.0,
+       0
+      ],
+      [
+       0,
+       -55.0
+      ]
+     ],
+     "offset": [
+      6264.0,
+      2393.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/bank/1f.jpg",
+     "z": [
+      -2.0,
+      2.0
+     ],
+     "matrix": [
+      [
+       55.0,
+       0
+      ],
+      [
+       0,
+       -55.0
+      ]
+     ],
+     "offset": [
+      6264.0,
+      2393.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/bank/2f.jpg",
+     "z": [
+      2.0,
+      null
+     ],
+     "matrix": [
+      [
+       55.0,
+       0
+      ],
+      [
+       0,
+       -55.0
+      ]
+     ],
+     "offset": [
+      6264.0,
+      2393.0
+     ]
+    }
+   ]
+  },
+  "BorderY10": {
+   "floors": [
+    {
+     "name": "1F",
+     "file": "assets/map-sources/border/1f.jpg",
+     "z": [
+      null,
+      1.75
+     ],
+     "matrix": [
+      [
+       77.0,
+       0
+      ],
+      [
+       0,
+       -77.0
+      ]
+     ],
+     "offset": [
+      -4264.0,
+      -4026.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/border/2f.jpg",
+     "z": [
+      1.75,
+      null
+     ],
+     "matrix": [
+      [
+       77.0,
+       0
+      ],
+      [
+       0,
+       -77.0
+      ]
+     ],
+     "offset": [
+      -4264.0,
+      -4026.0
+     ]
+    }
+   ]
+  },
+  "ClubHouseY10": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/clubhouse/b1.jpg",
+     "z": [
+      null,
+      -2.25
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      6514.5,
+      6873.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/clubhouse/1f.jpg",
+     "z": [
+      -2.25,
+      2.2
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      6514.5,
+      6873.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/clubhouse/2f.jpg",
+     "z": [
+      2.2,
+      null
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      6514.5,
+      6873.0
+     ]
+    }
+   ]
+  },
+  "FortressY10": {
+   "floors": [
+    {
+     "name": "1F",
+     "file": "assets/map-sources/fortress/1f.jpg",
+     "z": [
+      null,
+      24.75
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      6083.0,
+      6969.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/fortress/2f.jpg",
+     "z": [
+      24.75,
+      null
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      6083.0,
+      6969.0
+     ]
+    }
+   ]
+  },
+  "LairY10": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/lair/b1.jpg",
+     "z": [
+      null,
+      29.1
+     ],
+     "matrix": [
+      [
+       54.57,
+       0
+      ],
+      [
+       0,
+       -54.57
+      ]
+     ],
+     "offset": [
+      -953.9,
+      2129.3
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/lair/1f.jpg",
+     "z": [
+      29.1,
+      33.2
+     ],
+     "matrix": [
+      [
+       54.57,
+       0
+      ],
+      [
+       0,
+       -54.57
+      ]
+     ],
+     "offset": [
+      -953.9,
+      2129.3
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/lair/2f.jpg",
+     "z": [
+      33.2,
+      37.5
+     ],
+     "matrix": [
+      [
+       54.57,
+       0
+      ],
+      [
+       0,
+       -54.57
+      ]
+     ],
+     "offset": [
+      -953.9,
+      2129.3
+     ]
+    }
+   ]
+  }
+ }
+}

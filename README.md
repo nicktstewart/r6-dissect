@@ -1,25 +1,111 @@
 # r6-dissect
-[![](https://discordapp.com/api/guilds/936737628756271114/widget.png?style=shield)](https://discord.gg/XdEXWQZZAa)
-[![Go Reference](https://pkg.go.dev/badge/github.com/redraskal/r6-dissect.svg)](https://pkg.go.dev/github.com/redraskal/r6-dissect)
 
-Match Replay API/CLI for Rainbow Six: Siege's Dissect (.rec) format.
+Replay parser, CLI and 2D round viewer for Rainbow Six Siege match replays (`.rec`, the Dissect format).
 
-**This is a work in progress. The data format is subject to change until a stable version is released.**
+This fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) reads far more of the replay
+than the header and kill feed: every player's position, facing, camera aim and stance on every update, exact
+deaths, health and damage, loadouts, the scoreboard, plant and disable attribution, gadgets and their owners,
+rappels, melee, and wall destruction. It is checked against 5,404 tier-1 pro rounds (August to October 2026)
+and current for Y11S3.
 
-Download the latest version here: https://github.com/redraskal/r6-dissect/releases
+- **CLI**: `r6-dissect -m round.rec -o round.json`
+- **Go library**: `github.com/nicktstewart/r6-dissect/dissect`
+- **Browser**: the [viewer](viewer/) parses a `.rec` in the browser with WebAssembly and plays the round
+  back on the floor plans. Nothing is uploaded.
+- **Format notes**: [docs/FORMAT.md](docs/FORMAT.md) explains how each part of the replay was decoded.
 
-## Current Features
-- Match Info (Game version, map, gamemode, match type, teams, players)
-- Match Feedback (Kills, headshots, objective locates, defuser plants/disables, BattlEye bans, DCs)
-- JSON or Excel output
+## Quick start
 
-## Planned Features
-- UI alternative
-- Track bullet hits/misses
-- Track movement packets
-- Track other player statistics
+```bash
+go install github.com/nicktstewart/r6-dissect@latest
+r6-dissect -m Match-2026-10-03_14-42-43-44668-R01.rec -o round.json   # one round, with movement
+r6-dissect Match-2026-10-03_14-42-43-44668 -o match.json              # whole match (header, feed, stats)
+r6-dissect Match-2026-10-03_14-42-43-44668 -o match.xlsx              # Excel
+r6-dissect --info Match-2026-10-03_14-42-43-44668-R01.rec             # header only
+```
 
-### See roadmap at https://github.com/users/redraskal/projects/1.
+`-m` reads movement and everything built on it (deaths, health, rappels, destruction, entities). Without it
+the output is the upstream r6-dissect JSON: header, players, kill feed and stats.
+
+## What `-m` adds
+
+| Field | Contents |
+| --- | --- |
+| `movement` | Per player: position, facing, camera aim (yaw, pitch), stance (standing, crouched, prone) on every update, the exact death tick. Skopos follows whichever shell she controls. |
+| `deaths` | Exact death tick per player, from the kill-feed row, scoreboard and team status. |
+| `matchFeedback` | Kill feed read from its records: killer, victim, headshot, team kills, weapon hash and name, the loadout slot it came from, exact tick and clock. Plants and disables rebuilt from the replay. |
+| `scoreboard` | Per player: kills, deaths, assists, plants, score, totals before and after the round, score change ticks. |
+| `players[].loadout`, `players[].role` | Exact loadout (primary, secondary, gadgets, drone) with magazine and reserve; attack or defense side. |
+| `health` | Health over time, damage taken per hit, heals, boosts, downs (who downed, who finished, bleed-out), revives. |
+| `defuserActions`, `defuserCarriers` | Every plant and disable attempt with the acting player, completion and timing; who carried the defuser when, and how each carry ended. |
+| `entities` | Drones, gadgets, reinforcements, barricades, dropped weapons, rappel ropes, gas pipes: placement, owner (with the method), removal. |
+| `rappels` | Every stretch on a rappel rope, its wall and floor, how it ended, time upside down; kills flag `killerOnRappel` / `victimOnRappel`. |
+| `destructionHits`, `holes`, `blasts`, `damage` | Bullet and pellet wall hits attributed to shooter and weapon; holes with their sources, size, usage class and geometric class (walkable, vaultable, head, crouch, foot); gadget blasts; damage to placed objects. |
+| `melee` | Every melee swing (knife, Aruni's and Skopós's punches, Azami's kunai) from the character's animation graph, plus Sledge's hammer impacts: tick, player, kind, view, what it hit (player, barricade, panel, gadget, wall, floor, ceiling or air, with the point), the hole it lies on and clusters of swings on one wall spot. |
+
+### Movement
+
+`movement` holds one track per player (`username`, `teamIndex`, `entity`) with samples
+`{tick, phase, clock, time, x, y, z, yaw, aimYaw, aimPitch, stance}`. Positions are in metres. `clock` is
+the in-game timer, `time` the seconds since the action phase began (negative in prep). Angles are in
+degrees, yaw counterclockwise from +X. `stance` is 1 standing, 0 crouched, -1 prone. Samples are sent on
+change, so hold the last one through gaps. Tracks stop at the exact death tick.
+
+## Accuracy
+
+Full export of all 5,404 tier-1 pro rounds (all regional leagues' Stage 2 and the Esports World Cup, 2026):
+
+| Data | Result |
+| --- | --- |
+| Players with a movement track | 53,850 / 54,005 (99.71 %). The other 155 have no body in the file: recordings that end in prep, attackers who never spawned before the recording stopped, one corrupt round. |
+| Player side (attack / defense) | 54,005 / 54,005 |
+| Killed players' tracks ending at the death tick | 37,251 / 37,251 |
+| Kills with an exact tick | 37,226 / 37,226 |
+| Kills with a named weapon or cause | 37,220 / 37,226 (99.98 %) |
+| Killer on the other team (121 team kills flagged separately) | 37,105 / 37,105 |
+| Deaths matched by the health record | 37,251 / 37,251; 99.98 % within about 0.1 s of the death tick |
+| Plant and disable attempts attributed from the replay | 3,213 / 3,213, all on the right side |
+| Rappels by attackers | 27,075 / 27,075 (hand check: 0 false, 0 missed of 76) |
+| Entity owners | 82 % read from the replay (placer record, operator, holder, weapon, rope, twin, source); the rest are map objects (default barricades, gas pipes, the defuser) and no guesses. |
+
+Checked on samples rather than the full set: round clock within 1 s of the millisecond timer for 95 % of
+deaths (420 rounds); killer's camera aim a median 1.3° off the victim at the kill (480 rounds); loadout
+contains the kill weapon for 99.55 % of kills (2,400 rounds); bullet and pellet wall hits attributed to the
+shooter for 97.3 % of 1.66 M hits, about 95 % correct where checkable (952 rounds); hole usage class right
+on 42 of 48 decidable hand-checked holes; geometric hole class passable for 84.5 % of walked-through holes,
+at most 7.8 % false passable (750 rounds). Melee swings found before 89 % of knife damage on barricades by non-shield
+operators and 72 of 80 melee kills, 2 of 1,066 swings during gunfire; the swing's target is the barricade for 84 % of
+knife damage and the victim for 77 % of melee kills (232 rounds).
+
+## 2D viewer
+
+[viewer/](viewer/) is a static page with no build step and no dependencies.
+
+```bash
+sh scripts/build-wasm.sh          # builds viewer/r6-dissect.wasm and copies wasm_exec.js
+python -m http.server 8000        # from the repository root
+# open http://localhost:8000/viewer/ and drop a .rec or a JSON export onto the map
+```
+
+It draws each player with team colour, aim line, stance (dot size), name and operator, with 5-second
+trails, deaths, and plant and disable spots. Space plays and pauses, arrow keys step one second, 1 to 9
+switch floors, the wheel zooms and dragging pans. Click a player to follow their floor, or a kill-feed row
+to jump to it. Without the WebAssembly build it still opens JSON exports from the CLI. `?round=<url>`
+opens a hosted export. The [Pages workflow](.github/workflows/pages.yaml) publishes the viewer with the
+WebAssembly build.
+
+### Map calibration
+
+[maps/calibration.json](maps/calibration.json) maps replay world coordinates (metres) onto floor-plan
+pixels for each map and floor, and picks the floor from `z`. Calibrated: Bank, Border, Chalet, Clubhouse,
+Fortress, Kafe Dostoyevsky, Lair, Nighthaven Labs and Villa. The floor plans are not in this repository:
+the viewer loads them from [nicktstewart/siegemaps](https://github.com/nicktstewart/siegemaps)
+(`assets/map-sources`), based on Sternab's map collection.
+
+```text
+px = matrix[0][0]*x + matrix[0][1]*y + offset[0]
+py = matrix[1][0]*x + matrix[1][1]*y + offset[1]
+```
 
 ## CLI Usage
 Print a match overview by specifying a match folder or .rec file:
@@ -129,7 +215,7 @@ r6-dissect Match-2023-03-13_23-23-58-199-R01
 r6-dissect Match-2023-03-13_23-23-58-199-R01/Match-2023-03-13_23-23-58-199-R01.rec
 ```
 
-See example outputs in [/examples](https://github.com/redraskal/r6-dissect/tree/main/examples).
+See example outputs in [/examples](examples/).
 
 ## Importing a .rec file
 ```go
@@ -139,7 +225,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/redraskal/r6-dissect/dissect"
+	"github.com/nicktstewart/r6-dissect/dissect"
 )
 
 func main() {
@@ -161,5 +247,23 @@ func main() {
 }
 ```
 
-#
-I would like to thank [stnokott](https://github.com/stnokott) for their work on r6-dissect, along with [draguve](https://github.com/draguve) & other contributors at [draguve/R6-Replays](https://github.com/draguve/R6-Replays) for their additional reverse engineering work.
+### WebAssembly
+
+`cmd/wasm` registers `r6dissect.parse(bytes: Uint8Array, movement = true)`, which returns the same JSON as
+`r6-dissect -m` as a string. See [viewer/viewer.js](viewer/viewer.js) for loading it.
+
+## Tests
+
+`go test ./...`. `Test_operatorsMissing` and `Test_operatorsRedundant` call Ubisoft's online operator API and
+fail offline. Tests that need replays not in the repository skip themselves.
+
+## Credits
+
+Built on [r6-dissect](https://github.com/redraskal/r6-dissect) by Benjamin Ryan
+([redraskal](https://github.com/redraskal)), with work by [stnokott](https://github.com/stnokott) and other
+contributors, and reverse engineering by [draguve](https://github.com/draguve) and contributors at
+[draguve/R6-Replays](https://github.com/draguve/R6-Replays). Movement, aim, health, destruction, the format
+notes, the map calibration and the viewer are by Nick Stewart ([nicktstewart](https://github.com/nicktstewart)).
+Floor plans: [siegemaps](https://github.com/nicktstewart/siegemaps), based on Sternab's collection.
+
+MIT licence: see [LICENSE](LICENSE).

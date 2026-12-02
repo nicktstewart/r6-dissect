@@ -302,17 +302,20 @@ func (m *MatchReader) Data() any {
 		Header
 		MatchFeedback []MatchUpdate      `json:"matchFeedback"`
 		PlayerStats   []PlayerRoundStats `json:"stats"`
+		Bans          []Ban              `json:"bans"`
 	}
 	type output struct {
 		Rounds      []round            `json:"rounds"`
 		PlayerStats []PlayerMatchStats `json:"stats"`
 	}
 	rounds := make([]round, 0)
-	for _, r := range m.rounds {
+	bans := matchBans(m.rounds)
+	for i, r := range m.rounds {
 		rounds = append(rounds, round{
 			Header:        r.Header,
 			MatchFeedback: r.MatchFeedback,
 			PlayerStats:   r.PlayerStats(),
+			Bans:          bans[i],
 		})
 	}
 	return output{

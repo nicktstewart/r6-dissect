@@ -41,7 +41,50 @@ type Reader struct {
 	Header                         Header        `json:"header"`
 	MatchFeedback                  []MatchUpdate `json:"matchFeedback"`
 	Scoreboard                     Scoreboard
+	Bans                           []Ban            `json:"bans"`
+	Movement                       []PlayerMovement `json:"movement,omitempty"`
+	Entities                       []WorldEntity    `json:"entities,omitempty"`
+	DefuserActions                 []DefuserAction  `json:"defuserActions,omitempty"`
+	DefuserCarriers                []DefuserCarry   `json:"defuserCarriers,omitempty"`
+	DestructionHits                []DestructionHit `json:"destructionHits,omitempty"`
+	SurfaceEffects                 []SurfaceEffect  `json:"surfaceEffects,omitempty"`
+	Holes                          []Hole           `json:"holes,omitempty"`
+	Damage                         []Damage         `json:"damage,omitempty"`
+	Blasts                         []Blast          `json:"blasts,omitempty"`
+	Melee                          []MeleeSwing     `json:"melee,omitempty"`
+	Deaths                         []PlayerDeath    `json:"deaths,omitempty"`
+	Rappels                        []Rappel         `json:"rappels,omitempty"`
+	RappelFrames                   []RappelFrame    `json:"rappelFrames,omitempty"`
+	RappelRopes                    int              `json:"rappelRopes,omitempty"` // research: rope pairs spawned (R6_RAPPEL_FRAMES=1)
+	ScoreboardRows                 []ScoreboardRow  `json:"scoreboard,omitempty"`
+	Health                         []PlayerHealth   `json:"health,omitempty"`
+	ReadMovement                   bool             `json:"-"` // decode player tracks during Read
+	banEntries                     []Ban
 	scoreboardPlayerCorpusLogged   bool
+	feedRows                       map[uint64]struct{} // feed row entities already recorded
+	lastTick                       int                 // last tick of the round timer (resolveDeaths)
+
+	Research    bool                 `json:"-"` // also fill Trace (research; see trace.go)
+	Trace       *Trace               `json:"-"`
+	slotObjects map[uint64]slotOwner // loadout slot objects (readLoadouts)
+	heldBy      map[uint64]int       // carried entity -> holder player index (entities.go holders)
+	heldItems   map[uint64]heldItem  // the same entities with their spawn asset and kind
+	views       map[string][]viewSample
+}
+
+// viewSample is a player's position, view and stance at a character update, also when only the view
+// changed (movement.go); destruction.go reads where a player looked when they fired.
+type viewSample struct {
+	tick       int
+	pos        Vec3
+	yaw, pitch float32
+	stance     float32
+}
+
+type heldItem struct {
+	player int
+	asset  uint32
+	kind   int
 }
 
 // NewReader decompresses in using zstd and
@@ -77,6 +120,7 @@ func NewReader(in io.Reader) (r *Reader, err error) {
 	log.Debug().Int("size", len(r.b)).Send()
 	log.Debug().Str("season", r.Header.GameVersion).Int("code", r.Header.CodeVersion).Send()
 	r.Listen([]byte{0x22, 0x07, 0x94, 0x9B, 0xDC}, readPlayer)
+	r.Listen(banIndicator, readBanEntry)
 	r.Listen([]byte{0x22, 0xA9, 0x26, 0x0B, 0xE4}, readAtkOpSwap)
 	r.Listen([]byte{0xAF, 0x98, 0x99, 0xCA}, readSpawn)
 	if r.Header.CodeVersion >= Y8S1 {
@@ -84,9 +128,10 @@ func NewReader(in io.Reader) (r *Reader, err error) {
 	} else {
 		r.Listen([]byte{0x1E, 0xF1, 0x11, 0xAB}, readY7Time)
 	}
-	r.Listen([]byte{0x59, 0x34, 0xE5, 0x8B, 0x04}, readMatchFeedback)
 	if r.Header.CodeVersion >= Y11S2 {
-		r.Listen(killIndicator, readY11S2KillIndicatorFeedback)
+		r.Listen(feedRowMarker, readY11S2FeedRow)
+	} else {
+		r.Listen(feedRowMarker, readMatchFeedback)
 	}
 	r.Listen([]byte{0x22, 0xA9, 0xC8, 0x58, 0xD9}, readDefuserTimer)
 	r.Listen([]byte{0xEC, 0xDA, 0x4F, 0x80}, readScoreboardScore)
@@ -251,8 +296,23 @@ func (r *Reader) Read() (err error) {
 			}
 		}
 	}
+	r.finalizeBans()
+	r.Header.resolveTeamRoles() // also when fewer than 10 player records were read
 	if !r.readPartial {
+		if r.Header.CodeVersion >= Y11S2 {
+			r.resolveDeaths() // also reads the scoreboard rows
+			r.readLoadouts()
+			r.nameKillWeapons()
+			r.readHealth()
+			r.creditKills()
+		}
 		r.roundEnd()
+		if r.ReadMovement {
+			r.readMovement()
+			if r.Research {
+				r.readTrace()
+			}
+		}
 	}
 	r.b = nil
 	return err
@@ -310,6 +370,25 @@ func (r *Reader) Seek(pattern []byte) error {
 			return nil
 		}
 	}
+}
+
+// SeekFirst skips to just after the nearest match of any of the patterns.
+// Like Seek, it moves to the end and returns io.EOF when none is found.
+func (r *Reader) SeekFirst(patterns ...[]byte) error {
+	best, bestLen := -1, 0
+	for _, pattern := range patterns {
+		i := bytes.Index(r.b[r.offset:], pattern)
+		if i >= 0 && (best < 0 || i < best) {
+			best, bestLen = i, len(pattern)
+		}
+	}
+	if best < 0 {
+		log.Warn().Int("bytes", len(r.b)-r.offset).Msg("large seek")
+		r.offset = len(r.b)
+		return io.EOF
+	}
+	r.offset += best + bestLen
+	return nil
 }
 
 // Skip increases the replay offset by n bytes.

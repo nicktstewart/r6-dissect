@@ -53,7 +53,8 @@
 				"roleImage": 1326495639,
 				"roleName": "JÄGER",
 				"rolePortrait": 27880706811,
-				"spawn": "B Church, B Arsenal Room"
+				"spawn": "B Church, B Arsenal Room",
+				"role": "Defense"
 			},
 			{
 				"id": 9057122370912899002,
@@ -69,7 +70,8 @@
 				"roleImage": 375628889901,
 				"roleName": "AZAMI",
 				"rolePortrait": 378305072064,
-				"spawn": "B Church, B Arsenal Room"
+				"spawn": "B Church, B Arsenal Room",
+				"role": "Defense"
 			},
 			{
 				"id": 5414101548421158657,
@@ -85,7 +87,8 @@
 				"roleImage": 39149215373,
 				"roleName": "ECHO",
 				"rolePortrait": 39149215397,
-				"spawn": "B Church, B Arsenal Room"
+				"spawn": "B Church, B Arsenal Room",
+				"role": "Defense"
 			},
 			{
 				"id": 13970807327052011290,
@@ -101,7 +104,8 @@
 				"roleImage": 1326495635,
 				"roleName": "KAPKAN",
 				"rolePortrait": 27880706822,
-				"spawn": "B Church, B Arsenal Room"
+				"spawn": "B Church, B Arsenal Room",
+				"role": "Defense"
 			},
 			{
 				"id": 13125955384298675907,
@@ -117,7 +121,8 @@
 				"roleImage": 39149215445,
 				"roleName": "MIRA",
 				"rolePortrait": 39149215469,
-				"spawn": "B Church, B Arsenal Room"
+				"spawn": "B Church, B Arsenal Room",
+				"role": "Defense"
 			},
 			{
 				"id": 5031908513475985408,
@@ -129,7 +134,8 @@
 					"id": 92270642292
 				},
 				"alliance": 0,
-				"spawn": "Construction Site"
+				"spawn": "Construction Site",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -141,7 +147,8 @@
 					"id": 291191151607
 				},
 				"alliance": 0,
-				"spawn": "Construction Site"
+				"spawn": "Construction Site",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -153,7 +160,8 @@
 					"id": 92270642032
 				},
 				"alliance": 0,
-				"spawn": "Warehouse"
+				"spawn": "Warehouse",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -165,7 +173,8 @@
 					"id": 92270642240
 				},
 				"alliance": 0,
-				"spawn": "Main Gate"
+				"spawn": "Main Gate",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -177,7 +186,8 @@
 					"id": 104189664038
 				},
 				"alliance": 0,
-				"spawn": "Warehouse"
+				"spawn": "Warehouse",
+				"role": "Attack"
 			}
 		],
 		"gmSettings": [

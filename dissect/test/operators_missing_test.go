@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/redraskal/r6-dissect/dissect/ubi"
+	"github.com/nicktstewart/r6-dissect/dissect/ubi"
 )
 
 func normalizeOperatorName(name string) string {
