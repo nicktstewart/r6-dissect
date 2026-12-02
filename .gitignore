@@ -44,3 +44,5 @@
 # test files
 test-files/
 tmp/
+viewer/r6-dissect.wasm
+viewer/wasm_exec.js
