@@ -1,0 +1,70 @@
+# Not yet decoded
+
+What is known to exist in the replay but is not decoded, and the questions still open. Each item links to the page
+with the context.
+
+## Container
+
+- The version bytes between the `"dissect"` magic and the header properties ([File layout](overview.md#magic-and-version-bytes)).
+- The bytes between zstd frames in chunked files.
+- The small channels (about 350 blocks, 58 KB per round).
+
+## Header and players
+
+- `heroname`, `additionaltags` and the `gmsetting` values.
+- The 8-byte field in player-list entries (mask `0x10` through Y11S3, `0x04` in Y11S4), and mask bit `0x20`
+  ([Players](players.md#player-lists-which-entity-a-player-controls)).
+- Whether the scoreboard's player object and the defuser's slot object are the same object (both carry
+  `CA8DC027`).
+- A numeric site ID; only the localized site name is known ([Header](header.md#site)).
+
+## Entities
+
+- The leading `u16` of each entity record.
+- The non-`0x80` update layouts beyond their interaction target (`0x0330`, `0x0530`, `0x0638`, …)
+  ([Entities](entities.md#interaction-layouts)).
+- Camera block mask bits `0x40`, `0x80`, `0x100000` and others ([Entities](entities.md#aim)).
+- A stable offset for the movement state field (traversal = 5) across layouts.
+- The rope's `0x0440` and `0x04C0` layouts ([Rappel](rappel.md#rope-updates)).
+
+## Game-events channel
+
+- The channel field by field, beyond the objects documented here.
+- The kill feed's display fields and the team status flags ([Kill feed](kill-feed.md)).
+- The scoreboard's `F4F41083` (always 0 in pro rounds).
+- The item property `0CEF97B2` (skin or attachment) ([Loadouts](loadouts.md#not-decoded)).
+
+## Health and damage
+
+- The source of non-lethal hits: no property or event names the attacker ([Health](health.md#who-dealt-the-damage)).
+- The downer of downs that end in a revive.
+- `7BCFAD80` before Y11S2.
+
+## Destruction
+
+- Exact hole shapes: the replay has no hole geometry; holes are reconstructed from hits ([Destruction](destruction.md)).
+- The size of gadget openings: blasts give where, when and what. The current classes are rules, not measurements.
+- Blast classes for Ram's BU-GI and Maverick's torch (they have damage records but no blast), and any destructive
+  event for Gonne-6, Brava's Kludge and Deimos's gadget.
+- Whether low Hard Breach openings are bigger than "crouch-walkable": players often cross them standing.
+- Shotgun holes made before a wall was reinforced are not marked closed.
+- A single round cannot tell a natural window or doorway from a hole next to it; other rounds of the same map can.
+
+## Melee
+
+- The shield bash (Montagne, Blitz, Clash) is not in the animation graph ([Melee](melee.md#not-decoded)).
+- Knife damage with no graph change at all.
+- What a swing opens.
+
+## Property channel
+
+- `0x01` entries with sub-lists, and the second ID space (`0x01EB4E8Cxxxx`) ([Property channel](property-channel.md)).
+- What the channel's positions and vectors belong to.
+
+## Y11S4
+
+- Pro rounds of Y11S4 have not been checked. The Y11S4 notes come from local matches recorded on the first day of
+  the season.
+- Whether other records changed layout with the season: so far only the player-list mask and the slot record are
+  known to have changed ([Season changes](seasons.md)).
+- The Healing Patch asset is from one round.

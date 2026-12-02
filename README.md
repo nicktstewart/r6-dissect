@@ -8,13 +8,14 @@ This fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) rea
 than the header and kill feed: every player's position, facing, camera aim and stance on every update, exact
 deaths, health and damage, loadouts, the scoreboard, plant and disable attribution, gadgets and their owners,
 rappels, melee, and wall destruction. It is checked against 5,404 tier-1 pro rounds (August to October 2026)
-and current for Y11S3.
+and current for Y11S4 (Operation Vital Signal, December 2026).
 
 - **CLI**: `r6-dissect -m round.rec -o round.json`
 - **Go library**: `github.com/nicktstewart/r6-dissect/dissect`
 - **Browser**: the [viewer](https://nicktstewart.github.io/r6-dissect/) parses a `.rec` in the browser with WebAssembly and plays the round
   back on the floor plans. Nothing is uploaded.
-- **Format notes**: [docs/FORMAT.md](docs/FORMAT.md) explains how each part of the replay was decoded.
+- **Format reference**: [docs/](docs/README.md) documents the `.rec` byte format topic by topic, including
+  [season changes](docs/format/seasons.md), and [map calibration](docs/calibration.md).
 
 ## Quick start
 
@@ -112,6 +113,7 @@ it draws the round exports' movement over each floor plan and lets you drag eith
 the viewer loads them from [nicktstewart/siegemaps](https://github.com/nicktstewart/siegemaps)
 (`assets/map-sources`), based on Sternab's map collection.
 Rounds on a map without a calibration still open: the viewer draws all floors on a plain 5 m grid.
+[docs/calibration.md](docs/calibration.md) describes the file format, the tool and how to collect data for a new map.
 
 ```text
 px = matrix[0][0]*x + matrix[0][1]*y + offset[0]
