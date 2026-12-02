@@ -74,7 +74,7 @@ func TestY11S4Names(t *testing.T) {
 	if WeaponClass("MBZ-19") != "SMG" {
 		t.Fatal("MBZ-19 class")
 	}
-	if OregonY11.String() != "OregonY11" {
+	if OregonY11.String() != "OregonY11" || KanalY11.String() != "KanalY11" {
 		t.Fatal(OregonY11.String())
 	}
 	if RankedSoloDuo.String() != "RankedSoloDuo" {

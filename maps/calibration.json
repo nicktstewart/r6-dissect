@@ -661,6 +661,216 @@
      ]
     }
    ]
+  },
+  "KanalY11": {
+   "floors": [
+    {
+     "name": "B2",
+     "file": "assets/map-sources/kanal/b2.jpg",
+     "z": [
+      null,
+      -1.0
+     ],
+     "matrix": [
+      [
+       66.0,
+       0
+      ],
+      [
+       0,
+       -66.0
+      ]
+     ],
+     "offset": [
+      5298.0,
+      -5728.0
+     ]
+    },
+    {
+     "name": "B1",
+     "file": "assets/map-sources/kanal/b1.jpg",
+     "z": [
+      -1.0,
+      2.5
+     ],
+     "matrix": [
+      [
+       66.0,
+       0
+      ],
+      [
+       0,
+       -66.0
+      ]
+     ],
+     "offset": [
+      5298.0,
+      -5728.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/kanal/1f.jpg",
+     "z": [
+      2.5,
+      5.5
+     ],
+     "matrix": [
+      [
+       66.0,
+       0
+      ],
+      [
+       0,
+       -66.0
+      ]
+     ],
+     "offset": [
+      5298.0,
+      -5728.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/kanal/2f.jpg",
+     "z": [
+      5.5,
+      null
+     ],
+     "matrix": [
+      [
+       66.0,
+       0
+      ],
+      [
+       0,
+       -66.0
+      ]
+     ],
+     "offset": [
+      5298.0,
+      -5728.0
+     ]
+    }
+   ]
+  },
+  "OregonY11": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/oregon/b1.jpg",
+     "z": [
+      null,
+      -1.5
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      3546.0,
+      232.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/oregon/1f.jpg",
+     "z": [
+      -1.5,
+      2.5
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      3582.0,
+      346.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/oregon/2f.jpg",
+     "z": [
+      2.5,
+      null
+     ],
+     "matrix": [
+      [
+       54.0,
+       0
+      ],
+      [
+       0,
+       -54.0
+      ]
+     ],
+     "offset": [
+      3702.0,
+      344.0
+     ]
+    }
+   ]
+  },
+  "CoastlineY10": {
+   "floors": [
+    {
+     "name": "1F",
+     "file": "assets/map-sources/coastline/1f.jpg",
+     "z": [
+      null,
+      4.7
+     ],
+     "matrix": [
+      [
+       76.0,
+       0
+      ],
+      [
+       0,
+       -76.0
+      ]
+     ],
+     "offset": [
+      -390.0,
+      5550.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/coastline/2f.jpg",
+     "z": [
+      4.7,
+      null
+     ],
+     "matrix": [
+      [
+       76.0,
+       0
+      ],
+      [
+       0,
+       -76.0
+      ]
+     ],
+     "offset": [
+      -718.0,
+      5692.0
+     ]
+    }
+   ]
   }
  }
 }

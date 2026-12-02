@@ -120,6 +120,7 @@ const (
 	Stadium2020        Map = 405306299908
 	VillaY10           Map = 409325881472
 	CoastlineY10       Map = 436375283234
+	KanalY11           Map = 441408792952 // Kanal in a Y11S4 custom game (2026-12-02); the older Kanal is 1460220617
 	BankY10            Map = 413779563590
 	BorderY10          Map = 407987100456
 	ChaletY10          Map = 407558616688
