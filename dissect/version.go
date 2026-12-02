@@ -29,4 +29,5 @@ const (
 	Y11S1       int = 9540659
 	Y11S2       int = 9718747
 	Y11S2_1     int = 9734089
+	Y11S4       int = 10050079 // Y11S4_Alpha05, the first Y11S4 build seen (2026-12-02)
 )

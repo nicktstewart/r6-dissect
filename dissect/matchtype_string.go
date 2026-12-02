@@ -14,13 +14,13 @@ func _() {
 	_ = x[CustomGameOnline-4]
 	_ = x[Standard-8]
 	_ = x[Unranked-9]
-	_ = x[RankedY11S4-22]
+	_ = x[RankedSoloDuo-22]
 }
 
 const (
 	_MatchType_name_0 = "QuickMatchRankedCustomGameLocalCustomGameOnline"
 	_MatchType_name_1 = "StandardUnranked"
-	_MatchType_name_2 = "RankedY11S4"
+	_MatchType_name_2 = "RankedSoloDuo"
 )
 
 var (

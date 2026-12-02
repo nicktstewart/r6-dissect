@@ -25,8 +25,8 @@ import (
 //
 // Y11S4 renumbered the mask (slotLayoutY11S4): 0x01 is the character slot and 0x04 the 8-byte field,
 // which now comes before it; entries with mask 0x00 still carry an entity (drones), never the
-// player's character. Code versions alone do not separate the layouts safely (Y11S3 10048442, Y11S4
-// 10050079), so bodyLinks decodes with both and keeps the one that links more players.
+// player's character. bodyLinks reads the layout of the replay's version (Y11S4 from code version 10050079)
+// and falls back to the other one only when it links more players.
 
 // bodyLink is a character slot assignment: from tick on the player controls entity (0: none).
 type bodyLink struct {
@@ -94,16 +94,30 @@ func isEntityID(v uint64) bool {
 	return v>>32 == 0 && v>>24 == 0xF0
 }
 
-// bodyLinks returns each player's character slot assignments in file order (which is tick order), read
-// with whichever slot layout links more players to a body of their own.
+// bodyLinks returns each player's character slot assignments in file order (which is tick order). It reads
+// the slots in the layout of the replay's version and tries the other layout only when that leaves a
+// player unlinked, keeping it only if it links more players: builds between the versions seen so far, or
+// a version constant set too early or too late, still read.
 func (r *Reader) bodyLinks(streamStart int) [][]bodyLink {
-	classic := r.bodyLinksWith(streamStart, slotLayoutClassic)
-	y11s4 := r.bodyLinksWith(streamStart, slotLayoutY11S4)
-	if a, b := linkedPlayers(classic), linkedPlayers(y11s4); b > a {
-		log.Debug().Int("players", b).Int("classic", a).Msg("movement: Y11S4 character slots")
-		return y11s4
+	primary, fallback := slotLayoutClassic, slotLayoutY11S4
+	if r.Header.CodeVersion >= Y11S4 {
+		primary, fallback = slotLayoutY11S4, slotLayoutClassic
 	}
-	return classic
+	links := r.bodyLinksWith(streamStart, primary)
+	linked, players := linkedPlayers(links), 0
+	for _, p := range r.Header.Players {
+		if p.ID != 0 {
+			players++
+		}
+	}
+	if linked < players {
+		other := r.bodyLinksWith(streamStart, fallback)
+		if n := linkedPlayers(other); n > linked {
+			log.Debug().Int("version", r.Header.CodeVersion).Int("players", n).Int("versionLayout", linked).Msg("movement: character slots read in the other layout")
+			return other
+		}
+	}
+	return links
 }
 
 func (r *Reader) bodyLinksWith(streamStart int, layout slotLayout) [][]bodyLink {

@@ -361,8 +361,9 @@ slot holds a body (`0x21`, `0x39`, `0x61`, `0xE1`, `0xF9`) and clear when it is 
 character slot and `0x04` the undecoded 8 bytes, which come before it. Forms: `21 01 FF [character]`,
 `39 01 0N 0x FF [character]`, `39 05 0N 0x FF [8][character]`. Entries with mask `0x00` (`61 00`, `60 00`,
 `79 00 0N 00 FF`) carry an entity right after the header that was never the player's character (drones).
-Code versions do not separate the two layouts safely (Y11S3 10048442, Y11S4 10050079), so `bodyLinks` decodes
-with both and keeps the one that links more players to a body no one else names: Y11S3 rounds read
+`bodyLinks` reads the layout of the replay's version first (Y11S4 from code version 10050079, the
+first Y11S4 build seen; the last Y11S3 build seen is 10048442). Only when that leaves a header player without a body
+no one else names does it try the other layout, and it keeps that one only if it links more players. Y11S3 rounds read
 unchanged (41 local and pro rounds byte-identical), Y11S4 rounds link 9 of 10 players by slot. The tenth is the
 recording player, whose entries start `01 01 [character]` with no header; the fallback finds the same body.
 
