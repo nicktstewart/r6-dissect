@@ -45,13 +45,13 @@ kills. The rest are melee, Goyo's Volcán Canister set off by someone else, the 
 | Hash | Value |
 | --- | --- |
 | `DE96CA77` | loaded rounds |
-| `6D5B6D3E` | reserve |
-| `56F5440A` | magazine size |
-| `34BC4BAA` | magazines |
-| `400AC829` | total |
+| `3E6D5B6D` | reserve |
+| `0A44F556` | magazine size |
+| `AA4BBC34` | magazines |
+| `29C80A40` | total |
 
 - Loaded is magazine + 1 for closed-bolt guns (a round chambered) and equals the magazine for shotguns and LMGs.
-- Later `77CA96DE` updates count shots: one round per 2–3 ticks for automatic guns, 4 or more for
+- Later `DE96CA77` updates count shots: one round per 2–3 ticks for automatic guns, 4 or more for
   semi-automatic DMRs and pump shotguns. Gadgets with a count drop the same way when used.
 - Balance changes show in the ammo. With Y11S3 the SMG-12 went from 32 rounds (August 2026 rounds) to 22 (from
   September), and the CSRX 300's reserve went from 30 to 45.

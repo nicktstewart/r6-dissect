@@ -20,9 +20,9 @@ import (
 // tick block gives the exact tick. See docs/FORMAT.md, "Deaths and the kill feed".
 const (
 	feedKiller        uint32 = 0xBA3C13D9 // string; empty for deaths without a killer
-	feedKillerTeam    uint32 = 0x70DE98C1 // team index + 1
+	feedKillerTeam    uint32 = 0x70DE98C1 // 1 recording player's team, 2 the other team, 0 no killer (not the team index)
 	feedVictim        uint32 = 0x700F19AC // string
-	feedVictimTeam    uint32 = 0x507B2E78 // team index + 1
+	feedVictimTeam    uint32 = 0x507B2E78 // the same for the victim; equal values: team kill
 	feedHeadshot      uint32 = 0x4EA45BC3 // u8 1 = headshot
 	feedWeapon        uint32 = 0x65DD6CF8 // u64 hash of the killing weapon or gadget
 	feedKillerOp      uint32 = 0xB616D882 // u64 killer's operator

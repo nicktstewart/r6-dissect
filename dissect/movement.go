@@ -66,6 +66,7 @@ type tickBlock struct {
 
 // readMovement decodes player positions and facing for every player in the header.
 func (r *Reader) readMovement() {
+	stanceOffset := stanceOffsetFor(r.Header.CodeVersion)
 	blocks := findTickBlocks(r.b, r.tickLimit())
 	if len(blocks) == 0 {
 		log.Debug().Msg("movement: no tick blocks")
@@ -123,7 +124,7 @@ func (r *Reader) readMovement() {
 		if a, ok := cameraAim(r.b, body, end); ok {
 			aim[entity] = a
 		}
-		if s, ok := characterStance(r.b, body, end); ok {
+		if s, ok := characterStance(r.b, body, end, stanceOffset); ok {
 			stance[entity] = s
 		}
 		if !hasPosition {

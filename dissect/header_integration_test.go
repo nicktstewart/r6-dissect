@@ -209,8 +209,8 @@ func TestY11S2FeedRowKillHeadshotAndRepeats(t *testing.T) {
 	}
 }
 
-// feedRowWithTeams is feedRowBytes with the killer and victim team properties (team index + 1, 0 for
-// no killer) before the headshot flag's terminator.
+// feedRowWithTeams is feedRowBytes with the killer and victim team properties (side as the recording
+// player sees it, 1 or 2; 0 for no killer) before the headshot flag's terminator.
 func feedRowWithTeams(entity uint64, killer string, killerTeam byte, victim string, victimTeam byte) []byte {
 	b := feedRowBytes(entity, killer, victim, 0)
 	b = b[:len(b)-4]

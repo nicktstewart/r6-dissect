@@ -20,8 +20,8 @@ A feed row is a replicated object in the game-events channel:
 | --- | --- |
 | `BA3C13D9` | killer username (empty: a death without killer, or an unnamed killer) |
 | `700F19AC` | victim username (empty for an unnamed victim) |
-| `70DE98C1` | killer team index + 1 (0 when there is no killer) |
-| `507B2E78` | victim team index + 1; equal to the killer's: team kill |
+| `70DE98C1` | killer's side as the recording player sees it: 1 the recording player's team, 2 the other team, 0 when there is no killer |
+| `507B2E78` | victim's side, the same way; equal to the killer's: team kill |
 | `4EA45BC3` | u8 headshot (1 = headshot) |
 | `65DD6CF8` | u64 weapon or gadget hash ([Loadouts](loadouts.md#weapon-names)) |
 | `B616D882` / `D79D9D41` | killer / victim operator icon: the header's `roleimage` (checked on one round) |
@@ -32,6 +32,9 @@ A feed row is a replicated object in the game-events channel:
 - Weapon hashes are per gun, not per operator (`516BCD48` is used by Smoke, Mute and Solis). They are the item
   hashes of the players' loadouts.
 - Team kills are rows with equal team values; keep them.
+- The team values are sides relative to the recording player, not team indexes: on 80 kills of 11 local Y11S4
+  rounds, the killer's value was 1 for all 51 killers on the recording player's team and 2 for all 29 on the
+  other team, while "team index + 1" fit only 44. Pro rounds recorded by an observer were not checked.
 
 ### Unnamed players
 

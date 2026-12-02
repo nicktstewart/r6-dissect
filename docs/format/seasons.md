@@ -19,6 +19,7 @@ flex, solo/duo and custom games recorded on 2026-12-02; pro rounds of Y11S4 have
 | Doc | Stim Pistol | E-HEAL Monitor (`6A7F5AD68A`); Healing Patch objects (asset `D76AE941`, kind 122, one per teammate at prep start); ramping heals; self-revive 0 → 100 | [Health](health.md#reading-changes), [Objects](objects.md#assets) |
 | New weapon | | MBZ-19 (`68C17C144A`, carried asset `C17C147F`, kind 102) for Jäger, Warden and Thunderbird | [Loadouts](loadouts.md#added-by-hand-y11s2y11s4) |
 | Armor | maximum and health rise in one record | can arrive in two records 8 ticks apart | [Health](health.md#reading-changes) |
+| Stance | posture f32 60 bytes after `7C2DB2EC 7C2DB2EC` | 76 bytes after it | [Entities](entities.md#stance) |
 | Solo custom games | | a team without players never gets the defuser handle and no plant completion row is written | [Defuser](defuser.md#reading-an-attempt) |
 
 The parser reads the version's slot layout first and falls back to the other only if it links more players, so

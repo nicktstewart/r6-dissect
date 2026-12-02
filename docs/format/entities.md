@@ -123,7 +123,7 @@ bearing to the victim. The view leads the body's heading by a median 1°.
 ### Stance
 
 The hash `7C2DB2EC` appears twice in a row (`EC B2 2D 7C EC B2 2D 7C`). The f32 60 bytes after the start of the
-pair is the posture:
+pair (76 bytes from Y11S4) is the posture:
 
 | Value | Posture |
 | --- | --- |
@@ -132,8 +132,10 @@ pair is the posture:
 | −1 | prone, or downed |
 
 Values in between occur while changing; values outside −1.01…1.01 are rejected. A downed player also reads −1;
-the health state tells the two apart ([Health](health.md)). The offset is the same in every layout and on every
-pool map checked.
+the health state tells the two apart ([Health](health.md)). Within a season the offset is the same in every
+layout and on every pool map checked. In Y11S4 the field moved 16 bytes later: of the f32 fields after the pair,
+only offset 60 (Y11S3) and offset 76 (Y11S4) always read within ±1, mostly exactly 1, 0 or −1 (Y11S4 ranked
+round: 42 849 updates, 71 % 1, 22 % 0, 2 % −1).
 
 Speeds with the posture held confirm it: standing p99 4.8 m/s, crouched 3.6 m/s, prone 0.8 m/s, downed crawl
 0.6 m/s.

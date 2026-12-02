@@ -65,6 +65,6 @@ with the context.
 
 - Pro rounds of Y11S4 have not been checked. The Y11S4 notes come from local matches recorded on the first day of
   the season.
-- Whether other records changed layout with the season: so far only the player-list mask and the slot record are
-  known to have changed ([Season changes](seasons.md)).
+- Whether other records changed layout with the season: so far the player-list mask, the slot record and the
+  stance offset are known to have changed ([Season changes](seasons.md)).
 - The Healing Patch asset is from one round.

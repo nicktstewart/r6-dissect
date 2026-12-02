@@ -51,8 +51,8 @@ func cameraAim(b []byte, start, end int) ([2]float32, bool) {
 	}, true
 }
 
-// stanceMarker precedes the posture value in character updates (Y11S3): the hash 7C2DB2EC twice, and 60
-// bytes after its start an f32 posture: 1 standing, 0 crouched, −1 prone (also a downed player, whose
+// stanceMarker precedes the posture value in character updates: the hash 7C2DB2EC twice, and 60 bytes
+// after its start (76 from Y11S4, see stanceOffsetFor) an f32 posture: 1 standing, 0 crouched, −1 prone (also a downed player, whose
 // health state tells the two apart; see health.go), values in between while changing. Found and checked on pro rounds
 // (docs/FORMAT.md, "Stance"): with the posture held, healthy players at −1 move at most 0.8 m/s
 // (prone crawl), downed ones 0.6 m/s, at 0 at most 3.6 m/s, at 1 at most 4.8 m/s; at headshot kills the
@@ -60,10 +60,20 @@ func cameraAim(b []byte, start, end int) ([2]float32, bool) {
 // when both stand.
 var stanceMarker = []byte{0xEC, 0xB2, 0x2D, 0x7C, 0xEC, 0xB2, 0x2D, 0x7C}
 
-const stanceOffset = 60
+// stanceOffsetFor returns where the posture sits after the marker's start: 60 bytes through Y11S3, 76 from
+// Y11S4. Of the f32 fields after the marker, these are the only ones that always read within ±1 with mostly
+// exact 1, 0 or −1 (Y11S3 pro round: 31 733 updates, 77 % 1, 14 % 0, 3 % −1; Y11S4 ranked round: 42 849
+// updates, 71 % 1, 22 % 0, 2 % −1).
+func stanceOffsetFor(code int) int {
+	if code >= Y11S4 {
+		return 76
+	}
+	return 60
+}
 
-// characterStance reads the posture in the character update bytes [start, end).
-func characterStance(b []byte, start, end int) (float32, bool) {
+// characterStance reads the posture in the character update bytes [start, end), offset bytes after the
+// marker's start (stanceOffsetFor).
+func characterStance(b []byte, start, end, offset int) (float32, bool) {
 	if end > len(b) {
 		end = len(b)
 	}
@@ -71,10 +81,10 @@ func characterStance(b []byte, start, end int) (float32, bool) {
 		return 0, false
 	}
 	k := bytes.Index(b[start:end], stanceMarker)
-	if k < 0 || start+k+stanceOffset+4 > end {
+	if k < 0 || start+k+offset+4 > end {
 		return 0, false
 	}
-	v := float32At(b, start+k+stanceOffset)
+	v := float32At(b, start+k+offset)
 	if !(v >= -1.01 && v <= 1.01) { // also rejects NaN
 		return 0, false
 	}
