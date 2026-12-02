@@ -46,6 +46,11 @@ func TestSlotOfPlayerProp(t *testing.T) {
 	if slot, ok := slotOfPlayerProp(y11s4, 26); !ok || slot != 0xF0051766 {
 		t.Fatalf("Y11S4: %#x, %v", slot, ok)
 	}
+	// A Y11S4 flex record with one more property (5C23374C) before the prefix.
+	extra := spaced(t, "1b 73 0e 06 f0 00 00 00 00 4c 37 23 5c 00 00 00 00 00 00 00 00 00 00 00 00 1a 4c 50 91 ce 00 00 00 00 00 00 00 00 00 00 00 00 22 ee d4 45 c8 08 d9 20 82 22 db e5 71 32")
+	if slot, ok := slotOfPlayerProp(extra, 43); !ok || slot != 0xF0060E73 {
+		t.Fatalf("Y11S4 with an extra property: %#x, %v", slot, ok)
+	}
 	if _, ok := slotOfPlayerProp(spaced(t, "00 00 00 00 00 00 00 00 00 00 ee d4 45 c8 08 00 00 00 00 00 00 00 00"), 10); ok {
 		t.Fatal("matched a player ID property outside a slot record")
 	}
@@ -60,6 +65,9 @@ func TestY11S4Names(t *testing.T) {
 	}
 	if WeaponClass("MBZ-19") != "SMG" {
 		t.Fatal("MBZ-19 class")
+	}
+	if OregonY11.String() != "OregonY11" {
+		t.Fatal(OregonY11.String())
 	}
 	if RankedSoloDuo.String() != "RankedSoloDuo" {
 		t.Fatal(RankedSoloDuo.String())

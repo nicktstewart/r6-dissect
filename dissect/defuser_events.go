@@ -177,16 +177,19 @@ func slotOfPlayerProp(b []byte, i int) (uint64, bool) {
 	if i >= 9 && b[i-9] == 0x23 {
 		return binary.LittleEndian.Uint64(b[i-8:]), true
 	}
-	// Y11S4: the prefix property sits a few bytes before (17 in every slot record seen).
+	// Y11S4: the prefix property sits a few bytes before (17 in every slot record seen). Some records
+	// put other 16-byte properties ([hash][12 bytes], then one separator byte) between the slot and it.
 	for h := i - 5; h >= 9 && h >= i-40; h-- {
 		if b[h] != slotPrefixProp[0] || !bytes.Equal(b[h:h+4], slotPrefixProp) {
 			continue
 		}
-		if b[h-9] != 0x1B && b[h-9] != 0x23 {
-			continue
-		}
-		if slot := binary.LittleEndian.Uint64(b[h-8:]); isEntityID(slot) {
-			return slot, true
+		for start := h - 9; start >= 0 && start >= h-9-3*17; start -= 17 {
+			if b[start] != 0x1B && b[start] != 0x23 {
+				continue
+			}
+			if slot := binary.LittleEndian.Uint64(b[start+1:]); isEntityID(slot) {
+				return slot, true
+			}
 		}
 	}
 	return 0, false
