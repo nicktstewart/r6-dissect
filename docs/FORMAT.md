@@ -999,6 +999,9 @@ before action, else the snapshot. 17 of 4,199 players (seed 7) had only a stale 
 - **Boost decay** (state 1, −1 HP about every second, Finka's Adrenal Surge and Doc's overheal) is not
   damage. **Heal** (Finka below the maximum, Thunderbird's Kóna: +20 then +1 per ~10 ticks, merged),
   **boost** (above the maximum), **armor** (maximum and health rise together), **revive** (0 → 20).
+  Y11S4 (one flex match, 2026-12-02): a heal that starts with 1 HP steps every 30–130 ticks and speeds up
+  to 2–4 HP every ~30 ticks until full (33 → 110 in 1,373 ticks). It appeared only on teams with Doc, also
+  with no Thunderbird in the round; steps of 2–4 HP within 160 ticks of the last are merged into one heal.
 - **Down**: state 3, health 0. It ends dead (finished, or bled out when progress ≥ 0.99), revived (health
   rises), or with the round. Leaving downed for wounded at 0 health is pending: in finished downs that
   wounded state lands on the death tick and dead follows 4–9 ticks later; a revive raises the health to 20.

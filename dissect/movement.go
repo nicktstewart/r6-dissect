@@ -438,7 +438,7 @@ func (r *Reader) movementOwners(positions map[uint64]int, skip []bool, taken map
 			}
 			choice[playerIndex]++
 		}
-		if choice[playerIndex] >= len(candidates[playerIndex]) {
+		if choice[playerIndex] >= len(candidates[playerIndex]) && !skip[playerIndex] && r.Header.Players[playerIndex].ID != 0 {
 			log.Debug().Str("player", r.Header.Players[playerIndex].Username).Msg("movement: no character entity")
 		}
 	}

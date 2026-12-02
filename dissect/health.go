@@ -347,9 +347,16 @@ func buildPlayerHealth(recs []healthRecord, actionStart int, at clockAt) PlayerH
 			case f.hp > f.max:
 				typ = "boost"
 			}
-			if n := len(ph.Events); typ == "heal" && f.hp-prev.hp == 1 && n > 0 {
-				// Kona regeneration: merge 1 HP steps into the heal before them
-				if last := &ph.Events[n-1]; last.Type == "heal" && last.After == prev.hp {
+			if n := len(ph.Events); typ == "heal" && n > 0 {
+				// Regeneration: merge 1 HP steps (Kona) into the heal before them, and the 2-4 HP steps
+				// that follow within a moment (Y11S4 Doc: 1 HP steps that speed up to 4 HP until full).
+				last := &ph.Events[n-1]
+				end := last.Tick
+				if last.EndTick > 0 {
+					end = last.EndTick
+				}
+				step := f.hp - prev.hp
+				if last.Type == "heal" && last.After == prev.hp && (step == 1 || step <= 4 && rec.tick-end <= 160) {
 					last.After, last.Amount = f.hp, f.hp-last.Before
 					last.EndTick = rec.tick
 					break
