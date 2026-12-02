@@ -517,6 +517,8 @@ and ends with kind 2 (that record still carries the last value) or a cleared val
 
 - **Completion.** A plant completed when the defuser handle is set on the defenders' objects at its end.
   The last value is not enough: a planter killed with 0.051 s left gets no handle and the round went on.
+  A team without players (a solo custom game, Y11S4) never receives the handle, and no completion row is
+  written to the kill feed; there a plant is completed when its time left falls below 0.1 s.
   A disable completed when it reached 0, or got below 0.1 s and either was never released or is the
   round's last attempt (a completed disable ends the round: its last frame can read 0.001 before the idle
   record, and some recordings stop before the "0.000" frame).
@@ -998,7 +1000,8 @@ before action, else the snapshot. 17 of 4,199 players (seed 7) had only a stale 
   fraction then lies between the old and new value and splits off the last hit (42 splits in 420 rounds).
 - **Boost decay** (state 1, −1 HP about every second, Finka's Adrenal Surge and Doc's overheal) is not
   damage. **Heal** (Finka below the maximum, Thunderbird's Kóna: +20 then +1 per ~10 ticks, merged),
-  **boost** (above the maximum), **armor** (maximum and health rise together), **revive** (0 → 20).
+  **boost** (above the maximum), **armor** (maximum and health rise together), **revive** (0 → 20; Y11S4 Doc's self-revive with the E-HEAL Monitor: 0 → 100, then +1 HP steps
+  to the maximum).
   Y11S4 Doc's heal (on himself and on teammates, also right after a revive): a step every 24–40 ticks
   (up to ~140 at the start) that grows from 1 HP to 5–8 HP until full (24 → 125 in 947 ticks; 20 → 110 in
   1,472). Seen in 6 rounds of 3 matches, always on a team with Doc. Steps of up to 10 HP within 160 ticks of the

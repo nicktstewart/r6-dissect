@@ -27,6 +27,9 @@ func init() {
 		// Gridlock's primary in 3 local Y11S2 rounds (magazine 60, reserve 180; 1 kill): her other primary, the F90
 		// (36 rounds), is known, so this is the M249 SAW.
 		0x271E615D87: {"M249 SAW", "weapon"},
+		// Finka's primary in a solo Y11S4 custom round played with the SASG-12 picked (magazine 10, reserve 50);
+		// her Spear .308 and 6P41 are known by other hashes.
+		0x516BCDD8: {"SASG-12", "weapon"},
 	} {
 		if _, ok := weaponNames[hash]; !ok {
 			weaponNames[hash] = info

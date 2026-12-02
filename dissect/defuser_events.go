@@ -380,7 +380,11 @@ func resolveAttempts(frames []defuserFrame) []defuserAttempt {
 	}
 	plantCompleted := func(a defuserAttempt) bool {
 		last := a.frames[len(a.frames)-1]
-		if len(handles) == 0 || a.team < 0 {
+		otherTeam := false // a team without players (a solo custom game) never receives the handle
+		for _, h := range handles {
+			otherTeam = otherTeam || h.team >= 0 && h.team != a.team
+		}
+		if len(handles) == 0 || a.team < 0 || !otherTeam {
 			return last.left < 0.1
 		}
 		for _, h := range handles {
