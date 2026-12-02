@@ -63,6 +63,14 @@ func TestY11S4Names(t *testing.T) {
 	if w := weaponNames[0x6A7F5AD68A]; w.Name != "E-HEAL Monitor" {
 		t.Fatalf("E-HEAL Monitor: %+v", w)
 	}
+	for hash, name := range map[uint64]string{0x1D9C30EE48: "Mx4 Storm", 0x1F1E3978F6: "Prisma", 0x91D79A2E8: "USP40"} {
+		if weaponNames[hash].Name != name {
+			t.Fatalf("%#x: %+v", hash, weaponNames[hash])
+		}
+	}
+	if WeaponClass("Mx4 Storm") != "SMG" || WeaponClass("USP40") != "pistol" {
+		t.Fatal("Mx4 Storm / USP40 class")
+	}
 	if WeaponClass("MBZ-19") != "SMG" {
 		t.Fatal("MBZ-19 class")
 	}

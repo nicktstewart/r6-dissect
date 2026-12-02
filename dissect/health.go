@@ -302,6 +302,7 @@ func buildPlayerHealth(recs []healthRecord, actionStart int, at clockAt) PlayerH
 	atAction, actionSeen := start, false
 	deathStart, deathSample := -1, -1 // the death's first event and its timeline sample
 	var beforeDeath healthFold
+	maxRise, maxRiseTick := 0, -1 // the last rise of the maximum without the health (armor in two records)
 	for k := spawn + 1; k < len(recs); k++ {
 		rec := recs[k]
 		if rec.snapshot {
@@ -316,10 +317,16 @@ func buildPlayerHealth(recs []healthRecord, actionStart int, at clockAt) PlayerH
 			// a down or death leaves 0 health; the record often holds only the state (a headshot)
 			f.hp = 0
 		}
+		if prev.state == stateDead && f.state == stateDead {
+			f.hp = prev.hp // a dead player's health component can still report a value (seen once in Y11S4): not a heal
+		}
 		if f.hp == prev.hp && f.max == prev.max && f.state == prev.state && !(f.state == stateDowned && f.bleed != prev.bleed) {
 			continue
 		}
 		ph.Timeline = append(ph.Timeline, sample(rec.tick, f))
+		if f.max > prev.max && f.hp == prev.hp && prev.max > 0 {
+			maxRise, maxRiseTick = f.max-prev.max, rec.tick
+		}
 		switch {
 		case f.hp < prev.hp:
 			if prev.state == stateBoosted && prev.hp-f.hp == 1 {
@@ -342,7 +349,7 @@ func buildPlayerHealth(recs []healthRecord, actionStart int, at clockAt) PlayerH
 			switch {
 			case prev.state == stateDowned || (prev.hp == 0 && f.state == stateWounded):
 				typ = "revive"
-			case isArmor(prev, f):
+			case isArmor(prev, f), f.max == prev.max && maxRiseTick >= 0 && rec.tick-maxRiseTick <= 32 && f.hp-prev.hp == maxRise:
 				typ = "armor"
 			case f.hp > f.max:
 				typ = "boost"
