@@ -3,16 +3,17 @@
 "use strict";
 
 let ready = null;
+const V = self.location.search; // ?v=<commit> on the Pages build (see viewer.js)
 
 function load() {
   if (!ready) {
     ready = (async () => {
       try {
-        importScripts("wasm_exec.js");
+        importScripts(`wasm_exec.js${V}`);
       } catch (_) {
         throw new Error("wasm_exec.js is missing: run scripts/build-wasm.sh, or open a JSON export");
       }
-      const res = await fetch("r6-dissect.wasm");
+      const res = await fetch(`r6-dissect.wasm${V}`);
       if (!res.ok) throw new Error("r6-dissect.wasm is missing: run scripts/build-wasm.sh, or open a JSON export");
       const go = new self.Go();
       const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), go.importObject);

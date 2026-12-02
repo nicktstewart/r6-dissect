@@ -2,9 +2,13 @@
 // browser with the WebAssembly build, then draws every player on the calibrated floor plans.
 "use strict";
 
+// The Pages build loads this file as viewer.js?v=<commit>; the same tag goes on every file it fetches, so a
+// browser never mixes a cached old file with a new one after a deploy.
+const VERSION = (document.currentScript && new URL(document.currentScript.src).searchParams.get("v")) || "";
+const V = VERSION ? `?v=${VERSION}` : "";
 const CALIBRATION_URLS = [
   "../maps/calibration.json", // repository checkout served over HTTP
-  "calibration.json", // GitHub Pages build (copied next to this file)
+  `calibration.json${V}`, // GitHub Pages build (copied next to this file)
   "https://raw.githubusercontent.com/nicktstewart/r6-dissect/main/maps/calibration.json",
 ];
 const TEAM_COLORS = { Attack: "#e8742c", Defense: "#2f8fe0" };
@@ -49,7 +53,7 @@ const pool = { workers: [], idle: [], queue: [], nextId: 1, pending: new Map() }
 function parseInWorker(buffer) {
   if (!pool.workers.length) {
     for (let i = 0; i < WORKERS; i++) {
-      const w = new Worker("worker.js");
+      const w = new Worker(`worker.js${V}`);
       w.onmessage = (e) => {
         const job = pool.pending.get(e.data.id);
         pool.pending.delete(e.data.id);
