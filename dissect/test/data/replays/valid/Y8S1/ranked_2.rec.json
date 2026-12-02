@@ -53,7 +53,8 @@
 				"roleImage": 1494825824,
 				"roleName": "CASTLE",
 				"rolePortrait": 27880706756,
-				"spawn": "1F Staff Room, 1F Open Area"
+				"spawn": "1F Staff Room, 1F Open Area",
+				"role": "Defense"
 			},
 			{
 				"id": 17668758393748689036,
@@ -69,7 +70,8 @@
 				"roleImage": 183220539138,
 				"roleName": "MOZZIE",
 				"rolePortrait": 174977498152,
-				"spawn": "1F Staff Room, 1F Open Area"
+				"spawn": "1F Staff Room, 1F Open Area",
+				"role": "Defense"
 			},
 			{
 				"id": 1228046118657654424,
@@ -85,7 +87,8 @@
 				"roleImage": 104189664208,
 				"roleName": "MELUSI",
 				"rolePortrait": 104189664234,
-				"spawn": "1F Staff Room, 1F Open Area"
+				"spawn": "1F Staff Room, 1F Open Area",
+				"role": "Defense"
 			},
 			{
 				"id": 11184268148855488270,
@@ -101,7 +104,8 @@
 				"roleImage": 1494825836,
 				"roleName": "ROOK",
 				"rolePortrait": 27880706877,
-				"spawn": "1F Staff Room, 1F Open Area"
+				"spawn": "1F Staff Room, 1F Open Area",
+				"role": "Defense"
 			},
 			{
 				"id": 7237043221017403435,
@@ -117,7 +121,8 @@
 				"roleImage": 104189664639,
 				"roleName": "ARUNI",
 				"rolePortrait": 104189664665,
-				"spawn": "1F Staff Room, 1F Open Area"
+				"spawn": "1F Staff Room, 1F Open Area",
+				"role": "Defense"
 			},
 			{
 				"id": 17135695547652681161,
@@ -129,7 +134,8 @@
 					"id": 92270642240
 				},
 				"alliance": 0,
-				"spawn": "Parking Front"
+				"spawn": "Parking Front",
+				"role": "Attack"
 			},
 			{
 				"id": 2789079261592950566,
@@ -141,7 +147,8 @@
 					"id": 92270642539
 				},
 				"alliance": 0,
-				"spawn": "Alley Access"
+				"spawn": "Alley Access",
+				"role": "Attack"
 			},
 			{
 				"id": 8497140181552389952,
@@ -153,7 +160,8 @@
 					"id": 104189664390
 				},
 				"alliance": 0,
-				"spawn": "Alley Access"
+				"spawn": "Alley Access",
+				"role": "Attack"
 			},
 			{
 				"id": 3393957052367340279,
@@ -165,7 +173,8 @@
 					"id": 288200866821
 				},
 				"alliance": 0,
-				"spawn": "Alley Access"
+				"spawn": "Alley Access",
+				"role": "Attack"
 			},
 			{
 				"id": 5494154366455852855,
@@ -177,7 +186,8 @@
 					"id": 104189661861
 				},
 				"alliance": 0,
-				"spawn": "Alley Access"
+				"spawn": "Alley Access",
+				"role": "Attack"
 			}
 		],
 		"gmSettings": [

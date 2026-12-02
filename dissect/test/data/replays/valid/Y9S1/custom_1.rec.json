@@ -53,7 +53,8 @@
 				"roleImage": 32822532301,
 				"roleName": "FROST",
 				"rolePortrait": 27880782933,
-				"spawn": "1F Kitchen, 1F Dining Room"
+				"spawn": "1F Kitchen, 1F Dining Room",
+				"role": "Defense"
 			},
 			{
 				"id": 6723954847491341113,
@@ -69,7 +70,8 @@
 				"roleImage": 1494825824,
 				"roleName": "CASTLE",
 				"rolePortrait": 27880706756,
-				"spawn": "1F Kitchen, 1F Dining Room"
+				"spawn": "1F Kitchen, 1F Dining Room",
+				"role": "Defense"
 			},
 			{
 				"id": 13898686610997036983,
@@ -85,7 +87,8 @@
 				"roleImage": 104189664639,
 				"roleName": "ARUNI",
 				"rolePortrait": 104189664665,
-				"spawn": "1F Kitchen, 1F Dining Room"
+				"spawn": "1F Kitchen, 1F Dining Room",
+				"role": "Defense"
 			},
 			{
 				"id": 4288684853475442243,
@@ -101,7 +104,8 @@
 				"roleImage": 121604587892,
 				"roleName": "ALIBI",
 				"rolePortrait": 104189662084,
-				"spawn": "1F Kitchen, 1F Dining Room"
+				"spawn": "1F Kitchen, 1F Dining Room",
+				"role": "Defense"
 			},
 			{
 				"id": 7276187288578330811,
@@ -117,7 +121,8 @@
 				"roleImage": 32822532305,
 				"roleName": "VALKYRIE",
 				"rolePortrait": 27880747293,
-				"spawn": "1F Kitchen, 1F Dining Room"
+				"spawn": "1F Kitchen, 1F Dining Room",
+				"role": "Defense"
 			},
 			{
 				"id": 6366317606386794496,
@@ -129,7 +134,8 @@
 					"id": 92270642760
 				},
 				"alliance": 0,
-				"spawn": "RANDOM"
+				"spawn": "RANDOM",
+				"role": "Attack"
 			},
 			{
 				"id": 6366317606386794496,
@@ -141,7 +147,8 @@
 					"id": 104189664390
 				},
 				"alliance": 0,
-				"spawn": "Cliffside"
+				"spawn": "Cliffside",
+				"role": "Attack"
 			},
 			{
 				"id": 6366317606386794496,
@@ -153,7 +160,8 @@
 					"id": 92270642578
 				},
 				"alliance": 0,
-				"spawn": "Cliffside"
+				"spawn": "Cliffside",
+				"role": "Attack"
 			},
 			{
 				"id": 6366317606386794496,
@@ -165,7 +173,8 @@
 					"id": 92270642656
 				},
 				"alliance": 0,
-				"spawn": "Cliffside"
+				"spawn": "Cliffside",
+				"role": "Attack"
 			},
 			{
 				"id": 6366317606386794496,
@@ -177,7 +186,8 @@
 					"id": 374667788042
 				},
 				"alliance": 0,
-				"spawn": "Cliffside"
+				"spawn": "Cliffside",
+				"role": "Attack"
 			}
 		],
 		"gmSettings": [

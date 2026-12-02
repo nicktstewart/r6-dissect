@@ -53,7 +53,13 @@ func readY7Time(r *Reader) error {
 	return nil
 }
 
+// reconcileKillsWithScoreboard moves feed kills to match the marker-based scoreboard kill counts. Kill
+// feed rows (Y11S2+) name the killer exactly, and the scoreboard credits the player who downed the
+// victim rather than the one who finished them, so it is skipped there.
 func (r *Reader) reconcileKillsWithScoreboard() {
+	if r.Header.CodeVersion >= Y11S2 {
+		return
+	}
 	parsedKills := make(map[string]int, len(r.Header.Players))
 	scoreboardKills := make(map[string]int, len(r.Header.Players))
 	playerByUsername := make(map[string]Player, len(r.Header.Players))
@@ -167,6 +173,9 @@ func (r *Reader) roundEnd() {
 
 	r.reconcileKillsWithScoreboard()
 	r.reconcileDefuserActors()
+	// Replays with interaction objects name the planting and disabling players themselves; the
+	// inferred fallbacks below are only for replays without them.
+	native := r.attributeDefuserFeedback()
 
 	planter := -1
 	scoreWinner := -1
@@ -188,9 +197,16 @@ func (r *Reader) roundEnd() {
 		} else {
 			scoreWinner = 1
 		}
+		// Y11S2 can emit a zero-valued objective timer when an interrupted disable
+		// reaches round end. The score increment is authoritative in that format.
+		if r.Header.CodeVersion >= Y11S2 && r.Header.Teams[scoreWinner].Role == Attack {
+			r.MatchFeedback = slices.DeleteFunc(r.MatchFeedback, func(update MatchUpdate) bool {
+				return update.Type == DefuserDisableComplete
+			})
+		}
 	}
 
-	if _, hasDisableComplete := latestMatchUpdate(r.MatchFeedback, DefuserDisableComplete); !hasDisableComplete && scoreWinner >= 0 {
+	if _, hasDisableComplete := latestMatchUpdate(r.MatchFeedback, DefuserDisableComplete); !native && !hasDisableComplete && scoreWinner >= 0 {
 		if plant, hasPlant := latestMatchUpdate(r.MatchFeedback, DefuserPlantComplete); hasPlant && plant.Username != "" && r.Header.Teams[scoreWinner].Role == Defense {
 			if replayUsername := r.usernameForPlayerIndex(r.lastReplayDisablingPlayerIndex); replayUsername != "" {
 				r.MatchFeedback = append(r.MatchFeedback, MatchUpdate{
@@ -209,19 +225,22 @@ func (r *Reader) roundEnd() {
 			}
 		}
 	}
-	if _, hasDisableComplete := latestMatchUpdate(r.MatchFeedback, DefuserDisableComplete); !hasDisableComplete {
-		if plant, hasPlant := latestMatchUpdate(r.MatchFeedback, DefuserPlantComplete); hasPlant && plant.Username != "" {
-			if disableStart, hasDisableStart := latestMatchUpdate(r.MatchFeedback, DefuserDisableStart); hasDisableStart && disableStart.Username != "" {
-				r.MatchFeedback = append(r.MatchFeedback, MatchUpdate{
-					Type:          DefuserDisableComplete,
-					Username:      disableStart.Username,
-					Time:          disableStart.Time,
-					TimeInSeconds: disableStart.TimeInSeconds,
-				})
+	// Older formats do not reliably expose disable completion, so retain their
+	// start-event fallback rather than silently dropping known legacy disables.
+	if r.Header.CodeVersion < Y11S2 && !native {
+		if _, hasDisableComplete := latestMatchUpdate(r.MatchFeedback, DefuserDisableComplete); !hasDisableComplete {
+			if plant, hasPlant := latestMatchUpdate(r.MatchFeedback, DefuserPlantComplete); hasPlant && plant.Username != "" {
+				if disableStart, hasDisableStart := latestMatchUpdate(r.MatchFeedback, DefuserDisableStart); hasDisableStart && disableStart.Username != "" {
+					r.MatchFeedback = append(r.MatchFeedback, MatchUpdate{
+						Type:          DefuserDisableComplete,
+						Username:      disableStart.Username,
+						Time:          disableStart.Time,
+						TimeInSeconds: disableStart.TimeInSeconds,
+					})
+				}
 			}
 		}
 	}
-
 	for _, u := range r.MatchFeedback {
 		switch u.Type {
 		case Kill:

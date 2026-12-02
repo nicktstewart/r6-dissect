@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/redraskal/r6-dissect/dissect"
+	"github.com/nicktstewart/r6-dissect/dissect"
 )
 
 func openMatch(t *testing.T, name string) *dissect.MatchReader {
@@ -107,10 +107,12 @@ func TestDefuserDetectionRegression(t *testing.T) {
 			t.Fatalf("match5 round index 3 has round number %d, want 3", round.Header.RoundNumber)
 		}
 		requireUpdateUsername(t, round, dissect.DefuserPlantComplete, "OreoSenpai")
-		requireUpdateUsername(t, round, dissect.DefuserDisableComplete, "ironsmithers")
+		// xenialKnife: the disable progress runs on xenialKnife's interaction object and the feed names
+		// xenialKnife; ironsmithers stays 3-7 m from the defuser throughout (fighting, not disabling).
+		requireUpdateUsername(t, round, dissect.DefuserDisableComplete, "xenialKnife")
 	})
 
-	t.Run("match4 chaotic rounds still recover completion actors", func(t *testing.T) {
+	t.Run("match4 chaotic rounds name the right completion actors", func(t *testing.T) {
 		match4 := openMatch(t, "match4")
 
 		round2, err := match4.RoundAt(1)
@@ -121,7 +123,10 @@ func TestDefuserDetectionRegression(t *testing.T) {
 			t.Fatalf("match4 round index 1 has round number %d, want 1", round2.Header.RoundNumber)
 		}
 		requireUpdateUsername(t, round2, dissect.DefuserPlantComplete, "OreoSenpai")
-		requireUpdateUsername(t, round2, dissect.DefuserDisableComplete, "Rival-_")
+		// Rival-_ started disabling at 6.7 s on the defuser timer and was cut off with 3.28 s left when
+		// the defuser detonated (attackers won, DefusedBomb): no disable completed.
+		requireUpdateUsername(t, round2, dissect.DefuserDisableStart, "Rival-_")
+		requireNoUpdate(t, round2, dissect.DefuserDisableComplete)
 
 		round5, err := match4.RoundAt(4)
 		if err != nil {

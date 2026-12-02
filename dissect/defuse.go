@@ -280,7 +280,12 @@ func (r *Reader) playerIndexFromOwnedEntityRefWindow(role TeamRole, start int, e
 
 func (r *Reader) resolvePlayerIndexFromTimerWindow(role TeamRole, timeInSeconds float64, packetStart int, packetEnd int) int {
 	if r.Header.CodeVersion >= Y11S2 {
-		return r.playerIndexFromY11S2DefuserTimerActorRef(packetStart)
+		// Only a living player on the acting side can plant or disable.
+		playerIndex := r.playerIndexFromY11S2DefuserTimerActorRef(packetStart)
+		if playerIndex >= 0 && (!r.playerIndexHasRole(playerIndex, role) || !r.playerIndexAliveAtTime(playerIndex, timeInSeconds)) {
+			return -1
+		}
+		return playerIndex
 	}
 	if role == Defense && len(r.Header.Players) <= 2 {
 		if playerIndex := r.playerIndexFromOwnedEntityRefWindow(role, packetStart-32, packetEnd, r.playerTimerAliasRefOwners); playerIndex >= 0 {

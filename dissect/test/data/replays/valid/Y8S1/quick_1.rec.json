@@ -53,7 +53,8 @@
 				"roleImage": 39149215589,
 				"roleName": "ELA",
 				"rolePortrait": 39149215613,
-				"spawn": "1F TV Room, 1F Music Room"
+				"spawn": "1F TV Room, 1F Music Room",
+				"role": "Defense"
 			},
 			{
 				"id": 2478914071629594230,
@@ -69,7 +70,8 @@
 				"roleImage": 375628889901,
 				"roleName": "AZAMI",
 				"rolePortrait": 378305072064,
-				"spawn": "1F TV Room, 1F Music Room"
+				"spawn": "1F TV Room, 1F Music Room",
+				"role": "Defense"
 			},
 			{
 				"id": 7413827518290198821,
@@ -85,7 +87,8 @@
 				"roleImage": 183220539138,
 				"roleName": "MOZZIE",
 				"rolePortrait": 174977498152,
-				"spawn": "1F TV Room, 1F Music Room"
+				"spawn": "1F TV Room, 1F Music Room",
+				"role": "Defense"
 			},
 			{
 				"id": 16377708134349837188,
@@ -101,7 +104,8 @@
 				"roleImage": 1494825833,
 				"roleName": "SMOKE",
 				"rolePortrait": 27880743670,
-				"spawn": "1F TV Room, 1F Music Room"
+				"spawn": "1F TV Room, 1F Music Room",
+				"role": "Defense"
 			},
 			{
 				"id": 17456111544074548895,
@@ -117,7 +121,8 @@
 				"roleImage": 104189662842,
 				"roleName": "WARDEN",
 				"rolePortrait": 104189662868,
-				"spawn": "1F TV Room, 1F Music Room"
+				"spawn": "1F TV Room, 1F Music Room",
+				"role": "Defense"
 			},
 			{
 				"id": 17135695547652681161,
@@ -129,7 +134,8 @@
 					"id": 328397386974
 				},
 				"alliance": 0,
-				"spawn": "APC Area"
+				"spawn": "APC Area",
+				"role": "Attack"
 			},
 			{
 				"id": 7268091374703319803,
@@ -141,7 +147,8 @@
 					"id": 288200867444
 				},
 				"alliance": 0,
-				"spawn": "Side Street"
+				"spawn": "Side Street",
+				"role": "Attack"
 			},
 			{
 				"id": 13208408804188310900,
@@ -153,7 +160,8 @@
 					"id": 92270642760
 				},
 				"alliance": 0,
-				"spawn": "Side Street"
+				"spawn": "Side Street",
+				"role": "Attack"
 			},
 			{
 				"id": 218166518535962488,
@@ -165,7 +173,8 @@
 					"id": 161289666248
 				},
 				"alliance": 0,
-				"spawn": "Side Street"
+				"spawn": "Side Street",
+				"role": "Attack"
 			},
 			{
 				"id": 7618074269752155582,
@@ -177,7 +186,8 @@
 					"id": 104189663920
 				},
 				"alliance": 0,
-				"spawn": "APC Area"
+				"spawn": "APC Area",
+				"role": "Attack"
 			}
 		],
 		"gmSettings": [

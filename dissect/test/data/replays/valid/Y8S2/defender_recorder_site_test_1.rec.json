@@ -53,7 +53,8 @@
 				"roleImage": 39149215445,
 				"roleName": "MIRA",
 				"rolePortrait": 39149215469,
-				"spawn": "B Laundry Room, B Supply Room"
+				"spawn": "B Laundry Room, B Supply Room",
+				"role": "Defense"
 			},
 			{
 				"id": 2115770487829649921,
@@ -69,7 +70,8 @@
 				"roleImage": 183220539138,
 				"roleName": "MOZZIE",
 				"rolePortrait": 174977498152,
-				"spawn": "B Laundry Room, B Supply Room"
+				"spawn": "B Laundry Room, B Supply Room",
+				"role": "Defense"
 			},
 			{
 				"id": 12423407926057464446,
@@ -85,7 +87,8 @@
 				"roleImage": 104189663738,
 				"roleName": "WAMAI",
 				"rolePortrait": 104189663764,
-				"spawn": "B Laundry Room, B Supply Room"
+				"spawn": "B Laundry Room, B Supply Room",
+				"role": "Defense"
 			},
 			{
 				"id": 11179710167508969773,
@@ -101,7 +104,8 @@
 				"roleImage": 1326495671,
 				"roleName": "BANDIT",
 				"rolePortrait": 27880706734,
-				"spawn": "B Laundry Room, B Supply Room"
+				"spawn": "B Laundry Room, B Supply Room",
+				"role": "Defense"
 			},
 			{
 				"id": 9320425958149849652,
@@ -117,7 +121,8 @@
 				"roleImage": 39149215661,
 				"roleName": "VIGIL",
 				"rolePortrait": 39149215685,
-				"spawn": "B Laundry Room, B Supply Room"
+				"spawn": "B Laundry Room, B Supply Room",
+				"role": "Defense"
 			},
 			{
 				"id": 5031908513475985408,
@@ -129,7 +134,8 @@
 					"id": 104189664038
 				},
 				"alliance": 0,
-				"spawn": "Junkyard"
+				"spawn": "Junkyard",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -141,7 +147,8 @@
 					"id": 92270642344
 				},
 				"alliance": 0,
-				"spawn": "Construction Site"
+				"spawn": "Construction Site",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -153,7 +160,8 @@
 					"id": 92270642656
 				},
 				"alliance": 0,
-				"spawn": "Street"
+				"spawn": "Street",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -165,7 +173,8 @@
 					"id": 104189664390
 				},
 				"alliance": 0,
-				"spawn": "Construction Site"
+				"spawn": "Construction Site",
+				"role": "Attack"
 			},
 			{
 				"id": 5031908513475985408,
@@ -177,7 +186,8 @@
 					"id": 92270642760
 				},
 				"alliance": 0,
-				"spawn": "Construction Site"
+				"spawn": "Construction Site",
+				"role": "Attack"
 			}
 		],
 		"gmSettings": [

@@ -1,41 +1,28 @@
 package test
 
 import (
+	"encoding/json"
 	"testing"
 
-	"github.com/redraskal/r6-dissect/dissect"
+	"github.com/nicktstewart/r6-dissect/dissect"
 )
 
-func TestUnknownOperatorRoleForGameVersion(t *testing.T) {
-	if role, ok := dissect.Operator(1).RoleForGameVersion("Y11S2"); !ok || role != dissect.Attack {
-		t.Fatalf("Y11S2 unknown role = %q, %v; want %q, true", role, ok, dissect.Attack)
+func TestUnknownOperatorName(t *testing.T) {
+	if got := dissect.Operator(123456789).Name(); got != dissect.UnknownOperatorName {
+		t.Fatalf("Name() = %q, want %q", got, dissect.UnknownOperatorName)
 	}
-	if role, ok := dissect.Operator(1).RoleForGameVersion("Y11S3"); !ok || role != dissect.Defense {
-		t.Fatalf("Y11S3 unknown role = %q, %v; want %q, true", role, ok, dissect.Defense)
-	}
-	if role, ok := dissect.Operator(1).RoleForGameVersion("Y11S4"); ok || role != "" {
-		t.Fatalf("Y11S4 unknown role = %q, %v; want empty, false", role, ok)
+	if got := dissect.Noor.Name(); got != "Noor" {
+		t.Fatalf("Noor.Name() = %q", got)
 	}
 }
 
-func TestUnknownOperatorNameForGameVersion(t *testing.T) {
-	tests := []struct {
-		name        string
-		gameVersion string
-		wantName    string
-	}{
-		{name: "Y11S2 unknown maps to season fallback", gameVersion: "Y11S2", wantName: "Y11S2UnknownOperator"},
-		{name: "Y11S3 unknown maps to season fallback", gameVersion: "Y11S3", wantName: "Y11S3NewDefender"},
-		{name: "Y11S4 unknown maps to generic fallback", gameVersion: "Y11S4", wantName: "Y11S4UnknownOperator"},
+func TestUnknownOperatorJSONKeepsID(t *testing.T) {
+	out, err := json.Marshal(dissect.Operator(123456789))
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := dissect.Operator(123456789).NameForGameVersion(tt.gameVersion)
-			if got != tt.wantName {
-				t.Fatalf("operator name = %q, want %q", got, tt.wantName)
-			}
-		})
+	if want := `{"name":"Unknown","id":123456789}`; string(out) != want {
+		t.Fatalf("json = %s, want %s", out, want)
 	}
 }
 

@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/redraskal/r6-dissect/dissect"
+	"github.com/nicktstewart/r6-dissect/dissect"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
@@ -77,6 +77,7 @@ func setup() {
 	pflag.BoolP("debug", "d", false, "sets log level to debug")
 	pflag.BoolP("dump", "p", false, "dumps decompressed replay to the output")
 	pflag.Bool("info", false, "prints the replay header")
+	pflag.BoolP("movement", "m", false, "includes player positions and facing for a single round (json)")
 	pflag.BoolP("version", "v", false, "prints the version")
 	pflag.Parse()
 	if err := viper.BindPFlags(pflag.CommandLine); err != nil {
@@ -90,7 +91,7 @@ func setup() {
 	if viper.GetBool("version") {
 		zerolog.SetGlobalLevel(zerolog.InfoLevel)
 		log.Info().Msgf("r6-dissect version: %s", Version)
-		log.Info().Msg("https://github.com/redraskal/r6-dissect")
+		log.Info().Msg("r6-dissect: MIT, see LICENSE")
 		os.Exit(0)
 	}
 	extra := len(pflag.Args())
@@ -162,20 +163,12 @@ func writeRound(in io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	type output struct {
-		dissect.Header
-		MatchFeedback []dissect.MatchUpdate      `json:"matchFeedback"`
-		PlayerStats   []dissect.PlayerRoundStats `json:"stats"`
-	}
+	r.ReadMovement = viper.GetBool("movement")
+	r.Research = os.Getenv("R6_TRACE") == "1" // research signals (dissect/trace.go)
 	if err := r.Read(); !dissect.Ok(err) {
 		return err
 	}
-	encoder := json.NewEncoder(out)
-	return encoder.Encode(output{
-		r.Header,
-		r.MatchFeedback,
-		r.PlayerStats(),
-	})
+	return json.NewEncoder(out).Encode(r.Export())
 }
 
 func writeRoundDump(in io.Reader, out *os.File) error {

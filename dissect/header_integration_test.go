@@ -1,6 +1,7 @@
 package dissect
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,7 +13,7 @@ func TestY11S2HeaderPlayersFromReplayHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(matches) == 0 {
-		t.Fatal("no Match-2026-07-06 replay files found in test-files")
+		t.Skip("no Match-2026-07-06 replay files in ../test-files (local replays, not in the repository)")
 	}
 
 	for _, replay := range matches {
@@ -47,6 +48,7 @@ func TestY11S2HeaderPlayersFromReplayHeader(t *testing.T) {
 
 func TestY11S2HeaderOperatorsFromRoleMarkers(t *testing.T) {
 	replay := filepath.Join("..", "test-files", "Match-2026-07-06_20-13-55-24040", "Match-2026-07-06_20-13-55-24040-R01.rec")
+	skipWithoutLocalReplay(t, replay)
 	f, err := os.Open(replay)
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +90,7 @@ func TestY11S2HeaderOperatorsFromRoleMarkers(t *testing.T) {
 
 func TestY11S2MatchFeedbackFromReplayEvents(t *testing.T) {
 	replay := filepath.Join("..", "test-files", "Match-2026-07-06_20-13-55-24040", "Match-2026-07-06_20-13-55-24040-R01.rec")
+	skipWithoutLocalReplay(t, replay)
 	f, err := os.Open(replay)
 	if err != nil {
 		t.Fatal(err)
@@ -127,10 +130,34 @@ func TestY11S2MatchFeedbackFromReplayEvents(t *testing.T) {
 	}
 }
 
-func TestY11S2KillIndicatorRecordsDeathOnlyPayload(t *testing.T) {
+// feedRowBytes builds a Y11S2 kill feed row: 0x23 [u64 row entity] marker [u32 0] then the killer and
+// victim name properties and the headshot flag.
+func feedRowBytes(entity uint64, killer, victim string, headshot byte) []byte {
+	b := []byte{0x23}
+	b = binary.LittleEndian.AppendUint64(b, entity)
+	b = append(b, feedRowMarker...)
+	b = append(b, 0, 0, 0, 0)
+	prop := func(hash uint32, v []byte) {
+		b = append(b, 0x22)
+		b = binary.LittleEndian.AppendUint32(b, hash)
+		b = append(b, byte(len(v)))
+		b = append(b, v...)
+	}
+	prop(feedKiller, []byte(killer))
+	prop(feedVictim, []byte(victim))
+	prop(feedHeadshot, []byte{headshot})
+	return append(b, 0, 0, 0, 0)
+}
+
+func readFeedRowAt(r *Reader, row []byte) error {
+	start := len(r.b)
+	r.b = append(r.b, row...)
+	r.offset = start + 9 + len(feedRowMarker)
+	return readY11S2FeedRow(r)
+}
+
+func TestY11S2FeedRowRecordsDeathWithoutKiller(t *testing.T) {
 	r := &Reader{
-		b:       append(append([]byte{}, killIndicator...), byte(len("target-player"))),
-		offset:  len(killIndicator),
 		time:    42,
 		timeRaw: "0:42",
 		Header: Header{
@@ -141,9 +168,7 @@ func TestY11S2KillIndicatorRecordsDeathOnlyPayload(t *testing.T) {
 			},
 		},
 	}
-	r.b = append(r.b, []byte("target-player")...)
-
-	if err := readY11S2KillIndicatorFeedback(r); err != nil {
+	if err := readFeedRowAt(r, feedRowBytes(0xF0000001, "", "target-player", 0)); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := len(r.MatchFeedback), 1; got != want {
@@ -155,12 +180,8 @@ func TestY11S2KillIndicatorRecordsDeathOnlyPayload(t *testing.T) {
 	}
 }
 
-func TestY11S2DeathOnlyPayloadDoesNotDuplicateExistingKill(t *testing.T) {
+func TestY11S2FeedRowKillHeadshotAndRepeats(t *testing.T) {
 	r := &Reader{
-		b:       append(append([]byte{}, killIndicator...), byte(len("target-player"))),
-		offset:  len(killIndicator),
-		time:    42,
-		timeRaw: "0:42",
 		Header: Header{
 			CodeVersion: Y11S2,
 			Players: []Player{
@@ -168,20 +189,85 @@ func TestY11S2DeathOnlyPayloadDoesNotDuplicateExistingKill(t *testing.T) {
 				{Username: "target-player", TeamIndex: 1},
 			},
 		},
-		MatchFeedback: []MatchUpdate{
-			{Type: Kill, Username: "killer-player", Target: "target-player"},
-		},
 	}
-	r.b = append(r.b, []byte("target-player")...)
-
-	if err := readY11S2KillIndicatorFeedback(r); err != nil {
-		t.Fatal(err)
+	row := feedRowBytes(0xF0000002, "killer-player", "target-player", 1)
+	// The row is sent again when its display fields change; that is not a second kill.
+	for i := 0; i < 2; i++ {
+		if err := readFeedRowAt(r, row); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got, want := len(r.MatchFeedback), 1; got != want {
 		t.Fatalf("match feedback count = %d, want %d", got, want)
 	}
-	if r.MatchFeedback[0].Type != Kill {
-		t.Fatalf("existing kill was changed: %#v", r.MatchFeedback[0])
+	u := r.MatchFeedback[0]
+	if u.Type != Kill || u.Username != "killer-player" || u.Target != "target-player" || u.Headshot == nil || !*u.Headshot {
+		t.Fatalf("kill update = %#v", u)
+	}
+	if u.offset != 9 {
+		t.Fatalf("row offset = %d, want 9 (the marker)", u.offset)
+	}
+}
+
+// feedRowWithTeams is feedRowBytes with the killer and victim team properties (team index + 1, 0 for
+// no killer) before the headshot flag's terminator.
+func feedRowWithTeams(entity uint64, killer string, killerTeam byte, victim string, victimTeam byte) []byte {
+	b := feedRowBytes(entity, killer, victim, 0)
+	b = b[:len(b)-4]
+	for _, p := range []struct {
+		hash uint32
+		team byte
+	}{{feedKillerTeam, killerTeam}, {feedVictimTeam, victimTeam}} {
+		b = append(b, 0x22)
+		b = binary.LittleEndian.AppendUint32(b, p.hash)
+		b = append(b, 4, p.team, 0, 0, 0)
+	}
+	return append(b, 0, 0, 0, 0)
+}
+
+// Players with an empty playername in the header (Match-2026-11-10_22-43-35-22064) have empty names in
+// the feed too; the team on their side of the row tells their kills and deaths from rows that are not
+// kills and from deaths without killer.
+func TestY11S2FeedRowUnnamedPlayer(t *testing.T) {
+	players := []Player{
+		{Username: "", TeamIndex: 1},
+		{Username: "named-player", TeamIndex: 0},
+	}
+	r := &Reader{Header: Header{CodeVersion: Y11S2, Players: players}}
+	for i, row := range [][]byte{
+		feedRowWithTeams(0xF0000010, "", 2, "named-player", 1), // the unnamed player's kill
+		feedRowWithTeams(0xF0000011, "", 0, "", 0),             // not a kill (e.g. bomb found)
+	} {
+		if err := readFeedRowAt(r, row); err != nil {
+			t.Fatalf("row %d: %v", i, err)
+		}
+	}
+	if got, want := len(r.MatchFeedback), 1; got != want {
+		t.Fatalf("match feedback count = %d, want %d: %#v", got, want, r.MatchFeedback)
+	}
+	if u := r.MatchFeedback[0]; u.Type != Kill || u.Username != "" || u.Target != "named-player" {
+		t.Fatalf("unnamed kill = %#v", u)
+	}
+
+	r = &Reader{Header: Header{CodeVersion: Y11S2, Players: players}}
+	if err := readFeedRowAt(r, feedRowWithTeams(0xF0000012, "named-player", 1, "", 2)); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.MatchFeedback) != 1 || r.MatchFeedback[0].Type != Kill || r.MatchFeedback[0].Target != "" {
+		t.Fatalf("unnamed death = %#v", r.MatchFeedback)
+	}
+	stats := r.PlayerStats()
+	if !stats[0].Died || stats[1].Kills != 1 {
+		t.Fatalf("stats = %#v", stats)
+	}
+
+	// Without an unnamed player an empty victim is still not a kill.
+	r = &Reader{Header: Header{CodeVersion: Y11S2, Players: []Player{{Username: "named-player"}}}}
+	if err := readFeedRowAt(r, feedRowWithTeams(0xF0000013, "named-player", 1, "", 2)); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.MatchFeedback) != 0 {
+		t.Fatalf("match feedback = %#v, want none", r.MatchFeedback)
 	}
 }
 
@@ -235,8 +321,11 @@ func TestY11S2DefuserAttributionFromTimerRefs(t *testing.T) {
 			name:  "clubhouse round 9 defuser pickup before plant complete",
 			match: "Match-2026-07-06_22-15-05-24040",
 			round: 8,
+			// AziStyle let go after a second (5.84 s left) and restarted three seconds later: two
+			// attempts, each opened by its own plant kind record on AziStyle's interaction object.
 			want: []MatchUpdate{
 				{Type: DefuserPlantStart, Username: "Ch4inon"},
+				{Type: DefuserPlantStart, Username: "AziStyle"},
 				{Type: DefuserPlantStart, Username: "AziStyle"},
 				{Type: DefuserPlantComplete, Username: "AziStyle"},
 			},
@@ -245,7 +334,7 @@ func TestY11S2DefuserAttributionFromTimerRefs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f, err := os.Open(filepath.Join("..", "test-files", tt.match))
+			f, err := openLocalReplay(t, filepath.Join("..", "test-files", tt.match))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -285,7 +374,7 @@ func TestY11S2DefuserAttributionFromTimerRefs(t *testing.T) {
 }
 
 func TestMatchReaderContinuesAfterRoundTrailerEOF(t *testing.T) {
-	f, err := os.Open(filepath.Join("..", "test-files", "Match-2026-07-06_20-13-55-24040"))
+	f, err := openLocalReplay(t, filepath.Join("..", "test-files", "Match-2026-07-06_20-13-55-24040"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +401,7 @@ func TestMatchReaderContinuesAfterRoundTrailerEOF(t *testing.T) {
 }
 
 func TestMatchReaderKeepsSingleRoundMatch(t *testing.T) {
-	f, err := os.Open(filepath.Join("..", "test-files", "Match-2026-07-06_21-16-49-24040"))
+	f, err := openLocalReplay(t, filepath.Join("..", "test-files", "Match-2026-07-06_21-16-49-24040"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,4 +420,19 @@ func TestMatchReaderKeepsSingleRoundMatch(t *testing.T) {
 	if got, want := len(m.rounds[0].Header.Players), 10; got != want {
 		t.Fatalf("player count = %d, want %d", got, want)
 	}
+}
+
+// The tests above read replays from ../test-files, which stay on the author's machine (they are not in
+// the repository). They skip when those files are absent.
+func skipWithoutLocalReplay(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Stat(path); err != nil {
+		t.Skipf("local replay %s not present", path)
+	}
+}
+
+func openLocalReplay(t *testing.T, path string) (*os.File, error) {
+	t.Helper()
+	skipWithoutLocalReplay(t, path)
+	return os.Open(path)
 }

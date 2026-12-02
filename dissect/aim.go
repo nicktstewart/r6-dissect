@@ -1,0 +1,82 @@
+package dissect
+
+import (
+	"bytes"
+	"encoding/binary"
+	"math"
+)
+
+// cameraMarker starts the view (camera) block of a character update (Y11S2+):
+//
+//	01 A5 F3 B2 A5 01 00 00 00 [f32] [u32 mask] [fields by mask]
+//
+// Mask bit 0x2 puts the view rotation first: a full quaternion x, y, z, w whose local +Y axis is where
+// the player looks (heading and pitch). Bit 0x8 adds an f32 after it, bits 0x40000 and 0x80000 lists
+// and a property after that. The block is sent when the view changes (in about half of the updates),
+// so the last value holds. See docs/FORMAT.md, "Aim".
+//
+// It replaces the head bone (headMarker): its two bones are animation bones whose rotations do not
+// track the view; over 2,900 gun kills the head bone's heading was a median 15° from the victim (30%
+// over 30°) where the body's was 1°, and its pitch was not correlated with the victim's height.
+var cameraMarker = []byte{0x01, 0xA5, 0xF3, 0xB2, 0xA5, 0x01, 0x00, 0x00, 0x00}
+
+const cameraMaskRotation = 0x2
+
+// cameraAim reads the view rotation in the character update bytes [start, end) and returns its
+// heading (degrees counterclockwise from +X) and pitch (degrees, up positive).
+func cameraAim(b []byte, start, end int) ([2]float32, bool) {
+	if end > len(b) {
+		end = len(b)
+	}
+	if start >= end {
+		return [2]float32{}, false
+	}
+	k := bytes.Index(b[start:end], cameraMarker)
+	if k < 0 {
+		return [2]float32{}, false
+	}
+	o := start + k + len(cameraMarker) + 4
+	if o+4+16 > end || binary.LittleEndian.Uint32(b[o:])&cameraMaskRotation == 0 {
+		return [2]float32{}, false
+	}
+	x, y, z, w := float64(float32At(b, o+4)), float64(float32At(b, o+8)), float64(float32At(b, o+12)), float64(float32At(b, o+16))
+	if n := x*x + y*y + z*z + w*w; !(n >= 0.98 && n <= 1.02) { // also rejects NaN
+		return [2]float32{}, false
+	}
+	// second column of the rotation matrix: the rotated +Y axis
+	fx, fy, fz := 2*(x*y-z*w), 1-2*(x*x+z*z), 2*(y*z+x*w)
+	return [2]float32{
+		float32(math.Atan2(fy, fx) * 180 / math.Pi),
+		float32(math.Asin(math.Max(-1, math.Min(1, fz))) * 180 / math.Pi),
+	}, true
+}
+
+// stanceMarker precedes the posture value in character updates (Y11S3): the hash 7C2DB2EC twice, and 60
+// bytes after its start an f32 posture: 1 standing, 0 crouched, −1 prone (also a downed player, whose
+// health state tells the two apart; see health.go), values in between while changing. Found and checked on pro rounds
+// (docs/FORMAT.md, "Stance"): with the posture held, healthy players at −1 move at most 0.8 m/s
+// (prone crawl), downed ones 0.6 m/s, at 0 at most 3.6 m/s, at 1 at most 4.8 m/s; at headshot kills the
+// killer's eye height implied by the exact view pitch is a median 1.12 m when crouched against 1.58 m
+// when both stand.
+var stanceMarker = []byte{0xEC, 0xB2, 0x2D, 0x7C, 0xEC, 0xB2, 0x2D, 0x7C}
+
+const stanceOffset = 60
+
+// characterStance reads the posture in the character update bytes [start, end).
+func characterStance(b []byte, start, end int) (float32, bool) {
+	if end > len(b) {
+		end = len(b)
+	}
+	if start >= end {
+		return 0, false
+	}
+	k := bytes.Index(b[start:end], stanceMarker)
+	if k < 0 || start+k+stanceOffset+4 > end {
+		return 0, false
+	}
+	v := float32At(b, start+k+stanceOffset)
+	if !(v >= -1.01 && v <= 1.01) { // also rejects NaN
+		return 0, false
+	}
+	return v, true
+}

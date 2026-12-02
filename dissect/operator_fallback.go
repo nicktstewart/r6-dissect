@@ -6,26 +6,6 @@ import (
 	"unicode"
 )
 
-func operatorSeasonKey(gameVersion string) string {
-	switch {
-	case hasSeasonPrefix(gameVersion, "Y11S2"):
-		return "Y11S2"
-	case hasSeasonPrefix(gameVersion, "Y11S3"):
-		return "Y11S3"
-	case hasSeasonPrefix(gameVersion, "Y11S4"):
-		return "Y11S4"
-	default:
-		return ""
-	}
-}
-
-func hasSeasonPrefix(gameVersion string, season string) bool {
-	if len(gameVersion) < len(season) {
-		return false
-	}
-	return gameVersion[:len(season)] == season
-}
-
 func operatorNameKey(name string) string {
 	var b strings.Builder
 	for _, r := range name {
@@ -95,38 +75,16 @@ func (h *Header) resolveHeaderOperators() {
 	}
 }
 
-func (i Operator) fallbackNameForGameVersion(gameVersion string) string {
-	switch operatorSeasonKey(gameVersion) {
-	case "Y11S2":
-		return "Y11S2UnknownOperator"
-	case "Y11S3":
-		return "Y11S3NewDefender"
-	case "Y11S4":
-		return "Y11S4UnknownOperator"
-	default:
-		return i.String()
-	}
-}
+// UnknownOperatorName is the name of an operator id that has no Operator constant yet.
+// Add new operators as described in "Adding a new operator" in README.md.
+const UnknownOperatorName = "Unknown"
 
-func (i Operator) NameForGameVersion(gameVersion string) string {
+// Name returns the operator's name, or UnknownOperatorName for an id without a constant.
+func (i Operator) Name() string {
 	if name, ok := _Operator_map[i]; ok {
 		return name
 	}
-	return i.fallbackNameForGameVersion(gameVersion)
-}
-
-func (i Operator) RoleForGameVersion(gameVersion string) (TeamRole, bool) {
-	if role, ok := _operatorRoles[i]; ok {
-		return role, true
-	}
-	switch operatorSeasonKey(gameVersion) {
-	case "Y11S2":
-		return Attack, true
-	case "Y11S3":
-		return Defense, true
-	default:
-		return "", false
-	}
+	return UnknownOperatorName
 }
 
 func (p Player) MarshalJSON() ([]byte, error) {
@@ -142,6 +100,8 @@ func (p Player) MarshalJSON() ([]byte, error) {
 		RoleName     string             `json:"roleName,omitempty"`
 		RolePortrait int                `json:"rolePortrait,omitempty"`
 		Spawn        string             `json:"spawn,omitempty"`
+		Role         TeamRole           `json:"role,omitempty"`
+		Loadout      *Loadout           `json:"loadout,omitempty"`
 	}
 	return json.Marshal(playerJSON{
 		ID:        p.ID,
@@ -149,7 +109,7 @@ func (p Player) MarshalJSON() ([]byte, error) {
 		Username:  p.Username,
 		TeamIndex: p.TeamIndex,
 		Operator: stringerIntMarshal{
-			Name: p.Operator.NameForGameVersion(p.gameVersion),
+			Name: p.Operator.Name(),
 			ID:   int(p.Operator),
 		},
 		HeroName:     p.HeroName,
@@ -158,5 +118,7 @@ func (p Player) MarshalJSON() ([]byte, error) {
 		RoleName:     p.RoleName,
 		RolePortrait: p.RolePortrait,
 		Spawn:        p.Spawn,
+		Role:         p.Role,
+		Loadout:      p.Loadout,
 	})
 }
