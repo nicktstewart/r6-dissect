@@ -357,6 +357,15 @@ slot holds a body (`0x21`, `0x39`, `0x61`, `0xE1`, `0xF9`) and clear when it is 
 `61 15 FF [u8][drone][8][character]`, `F9 01 00 01 FF [u8][u8][drone]` (prep drone), `E1 01 FF ..`
 (a drone deployed later).
 
+**Y11S4 (2026-12-02, one ranked match on Border, 6 rounds).** The mask was renumbered: `0x01` is now the
+character slot and `0x04` the undecoded 8 bytes, which come before it. Forms: `21 01 FF [character]`,
+`39 01 0N 0x FF [character]`, `39 05 0N 0x FF [8][character]`. Entries with mask `0x00` (`61 00`, `60 00`,
+`79 00 0N 00 FF`) carry an entity right after the header that was never the player's character (drones).
+Code versions do not separate the two layouts safely (Y11S3 10048442, Y11S4 10050079), so `bodyLinks` decodes
+with both and keeps the one that links more players to a body no one else names: Y11S3 rounds read
+unchanged (41 local and pro rounds byte-identical), Y11S4 rounds link 9 of 10 players by slot. The tenth is the
+recording player, whose entries start `01 01 [character]` with no header; the fallback finds the same body.
+
 The parser (`dissect/bodies.go`) takes the character slot as the player's body. Over all 5,404 pro rounds
 no slot body belongs to two players and every tracked body is the slot body (see below).
 Players without a decoded slot fall back to the older heuristic (the entity after the player's ID with
@@ -494,6 +503,7 @@ names its player and points at the player's interaction object:
 | Record | Property | Value |
 | --- | --- | --- |
 | `23 [slot]` | `C845D4EE` (8) | header player ID (also `D09B508A`, 36 bytes: the profile UUID) |
+| `1B [slot]` (Y11S4) | `CE91504C` (12 bytes, then `22` and `C845D4EE`) | Y11S4 opens the slot record with this property; the player ID follows it (`slotOfPlayerProp`) |
 | `1B [slot]` | `CA8DC027` | `[u64 interaction object]`; reassigned at prep and at action start |
 | `23 [interaction]` | `E9068CE5` (4) | kind: 0 plant, 1 disable, 2 idle |
 | `23 [interaction]` | `EB7FA3E9` (4) | progress, f32 1 → 0 |

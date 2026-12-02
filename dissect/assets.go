@@ -86,6 +86,9 @@ var operatorAssets = map[uint32]assetInfo{
 	0x802D1C50: {"Jager gadget", "Jager"},
 	0x802D1903: {"Castle gadget", "Castle"},
 	0x0C40BB20: {"Doc gadget", "Doc"},
+	// Y11S4: four objects (kind 122) created at the start of prep by the defenders' spawn, only in the round
+	// with Doc, one per teammate: the Healing Patches of his E-HEAL Monitor (one local round so far).
+	0xD76AE941: {"Healing Patch", "Doc"},
 	0xBDCE53D1: {"Aruni gadget", "Aruni"},
 	0x802D1BDB: {"IQ gadget", "IQ"},
 	0x802D1B7C: {"Trax Stingers", "Gridlock"},
@@ -132,6 +135,14 @@ const (
 // carriedKinds are weapons, attachments and held launchers that follow a player; they are not
 // placements and are left out of the entity list.
 var carriedKinds = map[int]bool{94: true, 98: true, 262: true, 266: true}
+
+// carriedAssets are carried items whose spawn kind is used by nothing else seen yet, so they are matched
+// by asset rather than by kind.
+var carriedAssets = map[uint32]bool{
+	0xC17C147F: true, // Y11S4 MBZ-19 (kind 102), held by Jäger, Warden and Thunderbird
+}
+
+func isCarried(s spawnRecord) bool { return carriedKinds[s.kind] || carriedAssets[s.asset] }
 
 // classify names an entity from its spawn record.
 func classify(kind int, asset uint32) (name, operator string) {

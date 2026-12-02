@@ -81,8 +81,9 @@ const (
 	Ranked           MatchType = 2
 	CustomGameLocal  MatchType = 3
 	CustomGameOnline MatchType = 4
-	Standard         MatchType = 8 // Y8S3~Y10S1
-	Unranked         MatchType = 9 // Y10S2~
+	Standard         MatchType = 8  // Y8S3~Y10S1
+	Unranked         MatchType = 9  // Y10S2~
+	RankedY11S4      MatchType = 22 // Y11S4~: the ranked playlist (a ranked match on 2026-12-02); Y11S3 ranked was 2
 
 	Bomb           GameMode = 327933806
 	SecureArea     GameMode = 1983085217

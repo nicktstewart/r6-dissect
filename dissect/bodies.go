@@ -22,6 +22,11 @@ import (
 //
 // Over 60 pro rounds every decoded character slot named the player's own character (or, for Skopos,
 // one of her two shells) and never another player's. See docs/FORMAT.md.
+//
+// Y11S4 renumbered the mask (slotLayoutY11S4): 0x01 is the character slot and 0x04 the 8-byte field,
+// which now comes before it; entries with mask 0x00 still carry an entity (drones), never the
+// player's character. Code versions alone do not separate the layouts safely (Y11S3 10048442, Y11S4
+// 10050079), so bodyLinks decodes with both and keeps the one that links more players.
 
 // bodyLink is a character slot assignment: from tick on the player controls entity (0: none).
 type bodyLink struct {
@@ -29,8 +34,16 @@ type bodyLink struct {
 	entity uint64
 }
 
+// slotLayout is a way of reading the mask of a player list entry.
+type slotLayout int
+
+const (
+	slotLayoutClassic slotLayout = iota // through Y11S3
+	slotLayoutY11S4
+)
+
 // characterSlot decodes the character slot of the entry starting at o, right after a player ID.
-func characterSlot(b []byte, o int) (uint64, bool) {
+func characterSlot(b []byte, o int, layout slotLayout) (uint64, bool) {
 	if o+3 > len(b) {
 		return 0, false
 	}
@@ -39,19 +52,33 @@ func characterSlot(b []byte, o int) (uint64, bool) {
 	if kind&0x18 == 0x18 {
 		header = 5
 	}
-	// Bits 0x02, 0x08, 0x40 and 0x80 have not been seen with a character slot; their fields are unknown.
-	if o+header > len(b) || b[o+header-1] != 0xFF || mask&0x04 == 0 || mask&0xCA != 0 {
+	if o+header > len(b) || b[o+header-1] != 0xFF {
 		return 0, false
 	}
 	p := o + header
-	if mask&0x01 != 0 {
-		p += 1 + 8
-		if kind&0x80 != 0 {
-			p++
+	switch layout {
+	case slotLayoutY11S4:
+		// 0x01 character slot, 0x04 eight bytes before it; other bits have not been seen with a slot.
+		if mask&0x01 == 0 || mask&^0x05 != 0 {
+			return 0, false
 		}
-	}
-	if mask&0x10 != 0 {
-		p += 8
+		if mask&0x04 != 0 {
+			p += 8
+		}
+	default:
+		// Bits 0x02, 0x08, 0x40 and 0x80 have not been seen with a character slot; their fields are unknown.
+		if mask&0x04 == 0 || mask&0xCA != 0 {
+			return 0, false
+		}
+		if mask&0x01 != 0 {
+			p += 1 + 8
+			if kind&0x80 != 0 {
+				p++
+			}
+		}
+		if mask&0x10 != 0 {
+			p += 8
+		}
 	}
 	if p+8 > len(b) {
 		return 0, false
@@ -67,8 +94,19 @@ func isEntityID(v uint64) bool {
 	return v>>32 == 0 && v>>24 == 0xF0
 }
 
-// bodyLinks returns each player's character slot assignments in file order (which is tick order).
+// bodyLinks returns each player's character slot assignments in file order (which is tick order), read
+// with whichever slot layout links more players to a body of their own.
 func (r *Reader) bodyLinks(streamStart int) [][]bodyLink {
+	classic := r.bodyLinksWith(streamStart, slotLayoutClassic)
+	y11s4 := r.bodyLinksWith(streamStart, slotLayoutY11S4)
+	if a, b := linkedPlayers(classic), linkedPlayers(y11s4); b > a {
+		log.Debug().Int("players", b).Int("classic", a).Msg("movement: Y11S4 character slots")
+		return y11s4
+	}
+	return classic
+}
+
+func (r *Reader) bodyLinksWith(streamStart int, layout slotLayout) [][]bodyLink {
 	links := make([][]bodyLink, len(r.Header.Players))
 	if streamStart < 0 {
 		streamStart = len(r.b)
@@ -80,12 +118,39 @@ func (r *Reader) bodyLinks(streamStart int) [][]bodyLink {
 		}
 		binary.LittleEndian.PutUint64(id, player.ID)
 		for i := indexFrom(r.b, id, 0); i >= 0 && i < streamStart; i = indexFrom(r.b, id, i+1) {
-			if entity, ok := characterSlot(r.b, i+8); ok {
+			if entity, ok := characterSlot(r.b, i+8, layout); ok {
 				links[playerIndex] = append(links[playerIndex], bodyLink{tickBefore(r.b, i), entity})
 			}
 		}
 	}
 	return links
+}
+
+// linkedPlayers counts players with at least one entity in their slots that no other player's slots name.
+func linkedPlayers(links [][]bodyLink) int {
+	owner := make(map[uint64]int)
+	for playerIndex, ls := range links {
+		for _, l := range ls {
+			if l.entity == 0 {
+				continue
+			}
+			if other, ok := owner[l.entity]; ok && other != playerIndex {
+				owner[l.entity] = -1
+			} else if !ok {
+				owner[l.entity] = playerIndex
+			}
+		}
+	}
+	n := 0
+	for playerIndex, ls := range links {
+		for _, l := range ls {
+			if l.entity != 0 && owner[l.entity] == playerIndex {
+				n++
+				break
+			}
+		}
+	}
+	return n
 }
 
 // bodies is the result of linking players to the entities they control.

@@ -112,7 +112,7 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 		return EntityTime{Tick: tick, Phase: phase, Clock: timer, Time: elapsed}
 	}
 	for _, s := range spawns {
-		if _, isCharacter := characters[s.entity]; isCharacter || s.kind == spawnKindCharacter || carriedKinds[s.kind] {
+		if _, isCharacter := characters[s.entity]; isCharacter || s.kind == spawnKindCharacter || isCarried(s) {
 			continue
 		}
 		tick := tickAt(s.offset)
@@ -281,7 +281,7 @@ func (r *Reader) assignOwners(entities map[uint64]*WorldEntity, holders map[uint
 	held := heldAssets(spawns, holders)
 	carriedByAsset := make(map[string][]uint64) // asset -> carried entities with a holder
 	for _, s := range spawns {
-		if _, ok := holders[s.entity]; ok && carriedKinds[s.kind] {
+		if _, ok := holders[s.entity]; ok && isCarried(s) {
 			a := fmt.Sprintf("%08X", s.asset)
 			carriedByAsset[a] = append(carriedByAsset[a], s.entity)
 		}
@@ -528,7 +528,7 @@ func (r *Reader) holders(spawns []spawnRecord, characters map[uint64]int, tickAt
 	carried := make(map[uint64]bool)
 	for _, s := range spawns {
 		spawned[s.entity] = true
-		if carriedKinds[s.kind] {
+		if isCarried(s) {
 			carried[s.entity] = true
 		}
 	}

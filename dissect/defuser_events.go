@@ -1,6 +1,7 @@
 package dissect
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"math"
@@ -127,11 +128,12 @@ func (r *Reader) interactionLinks() map[uint64]int {
 	}
 	slots := make(map[uint64]int)
 	for i := indexFrom(r.b, slotPlayerIDProp, 9); i >= 0 && i+13 <= len(r.b); i = indexFrom(r.b, slotPlayerIDProp, i+1) {
-		if r.b[i-9] != 0x23 {
+		slot, ok := slotOfPlayerProp(r.b, i)
+		if !ok {
 			continue
 		}
 		if k, ok := ids[binary.LittleEndian.Uint64(r.b[i+5:])]; ok {
-			slots[binary.LittleEndian.Uint64(r.b[i-8:])] = k
+			slots[slot] = k
 		}
 	}
 	links := make(map[uint64]int)
@@ -164,6 +166,30 @@ func (r *Reader) interactionLinks() map[uint64]int {
 	}
 	log.Debug().Int("slots", len(slots)).Int("objects", len(links)).Int("conflicts", conflicts).Msg("interaction links")
 	return links
+}
+
+// slotPrefixProp (CE91504C) opens the slot record in Y11S4: `1B [u64 slot] 4C 50 91 CE [12 bytes] 22`
+// and then the player ID property. Through Y11S3 the record was `23 [u64 slot]` with the player ID first.
+var slotPrefixProp = []byte{0x4C, 0x50, 0x91, 0xCE}
+
+// slotOfPlayerProp returns the slot object whose record holds the player ID property at i.
+func slotOfPlayerProp(b []byte, i int) (uint64, bool) {
+	if i >= 9 && b[i-9] == 0x23 {
+		return binary.LittleEndian.Uint64(b[i-8:]), true
+	}
+	// Y11S4: the prefix property sits a few bytes before (17 in every slot record seen).
+	for h := i - 5; h >= 9 && h >= i-40; h-- {
+		if b[h] != slotPrefixProp[0] || !bytes.Equal(b[h:h+4], slotPrefixProp) {
+			continue
+		}
+		if b[h-9] != 0x1B && b[h-9] != 0x23 {
+			continue
+		}
+		if slot := binary.LittleEndian.Uint64(b[h-8:]); isEntityID(slot) {
+			return slot, true
+		}
+	}
+	return 0, false
 }
 
 // interactionFrames reads the kind and progress properties of the linked interaction objects.
