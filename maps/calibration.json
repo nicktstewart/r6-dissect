@@ -871,6 +871,146 @@
      ]
     }
    ]
+  },
+  "CalypsoCasino": {
+   "floors": [
+    {
+     "name": "B",
+     "file": "assets/map-sources/calypso-casino/b1.jpg",
+     "z": [
+      null,
+      29.0
+     ],
+     "matrix": [
+      [
+       19.0,
+       0
+      ],
+      [
+       0,
+       -19.0
+      ]
+     ],
+     "offset": [
+      2562.0,
+      968.0
+     ]
+    },
+    {
+     "name": "1F",
+     "file": "assets/map-sources/calypso-casino/1f.jpg",
+     "z": [
+      29.0,
+      33.5
+     ],
+     "matrix": [
+      [
+       19.0,
+       0
+      ],
+      [
+       0,
+       -19.0
+      ]
+     ],
+     "offset": [
+      2570.0,
+      968.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/calypso-casino/2f.jpg",
+     "z": [
+      33.5,
+      39.5
+     ],
+     "matrix": [
+      [
+       19.0,
+       0
+      ],
+      [
+       0,
+       -19.0
+      ]
+     ],
+     "offset": [
+      2570.0,
+      968.0
+     ]
+    },
+    {
+     "name": "Roof",
+     "file": "assets/map-sources/calypso-casino/roof.jpg",
+     "z": [
+      39.5,
+      null
+     ],
+     "matrix": [
+      [
+       19.0,
+       0
+      ],
+      [
+       0,
+       -19.0
+      ]
+     ],
+     "offset": [
+      2570.0,
+      968.0
+     ]
+    }
+   ]
+  },
+  "OutbackY11": {
+   "floors": [
+    {
+     "name": "1F",
+     "file": "assets/map-sources/outback/1f.jpg",
+     "z": [
+      null,
+      33.5
+     ],
+     "matrix": [
+      [
+       55.0,
+       0
+      ],
+      [
+       0,
+       -55.0
+      ]
+     ],
+     "offset": [
+      -146.0,
+      2545.0
+     ]
+    },
+    {
+     "name": "2F",
+     "file": "assets/map-sources/outback/2f.jpg",
+     "z": [
+      33.5,
+      null
+     ],
+     "matrix": [
+      [
+       55.0,
+       0
+      ],
+      [
+       0,
+       -55.0
+      ]
+     ],
+     "offset": [
+      -126.0,
+      2814.0
+     ]
+    }
+   ]
   }
  }
 }

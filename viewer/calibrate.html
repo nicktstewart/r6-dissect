@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map Calibration</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="viewer.css">
+<style>
+  body { display: grid; grid-template-columns: 1fr 320px; grid-template-rows: auto 1fr; height: 100vh; }
+  header { grid-column: 1 / -1; display: flex; gap: 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  #stage { position: relative; overflow: hidden; background: var(--map-bg); cursor: grab; }
+  #stage.dragging { cursor: grabbing; }
+  #c { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #hud { position: absolute; left: 10px; bottom: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 6px; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+  .row label { min-width: 64px; color: var(--muted); font-size: 12px; }
+  input[type=number] { width: 86px; padding: 3px 5px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; font: 12px ui-monospace, Consolas, monospace; }
+  select, button { padding: 4px 8px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; font: inherit; cursor: pointer; }
+  button.on, .tabs button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  textarea { width: 100%; height: 160px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; font: 11px/1.35 ui-monospace, Consolas, monospace; }
+  .hint { color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .hint kbd { border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font: 11px ui-monospace, Consolas, monospace; }
+  #metric b { font-variant-numeric: tabular-nums; }
+  @media (max-width: 760px) { body { grid-template-columns: 1fr; grid-template-rows: auto 60vh auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Map calibration</h1>
+  <select id="map"></select>
+  <div class="tabs" id="floors"></div>
+  <span class="hint" id="status"></span>
+</header>
+<div id="stage"><canvas id="c"></canvas><div id="hud"></div></div>
+<aside>
+  <section>
+    <h2>Drag moves</h2>
+    <div class="tabs"><button id="modeDots" class="on">Walk</button><button id="modeMap">Map</button></div>
+    <p class="hint">Drag with the left button. Right-drag or <kbd>Space</kbd>+drag pans the view, the wheel zooms.
+      <kbd>←↑→↓</kbd> nudge 0.5 px (<kbd>Shift</kbd> 5 px), <kbd>[</kbd> <kbd>]</kbd> scale ∓0.1 (<kbd>Shift</kbd> 1),
+      <kbd>1</kbd>–<kbd>5</kbd> pick a floor.</p>
+  </section>
+  <section>
+    <h2>Transform (this floor)</h2>
+    <div class="row"><label>Orientation</label><select id="orient"></select></div>
+    <div class="row"><label>Scale x</label><input id="sx" type="number" step="0.1"><label style="min-width:auto">y</label><input id="sy" type="number" step="0.1"></div>
+    <div class="row"><label></label><label style="min-width:auto"><input id="lockxy" type="checkbox" checked> same scale on x and y</label></div>
+    <div class="row"><label>Offset x</label><input id="ox" type="number" step="1"><label style="min-width:auto">y</label><input id="oy" type="number" step="1"></div>
+    <div class="row"><label>z from</label><input id="zlo" type="number" step="0.1" placeholder="open"><label style="min-width:auto">to</label><input id="zhi" type="number" step="0.1" placeholder="open"></div>
+    <div class="row"><label></label><label style="min-width:auto"><input id="linkS" type="checkbox" checked> scale changes apply to every floor</label></div>
+    <div class="row"><label></label><label style="min-width:auto"><input id="linkO" type="checkbox"> offset changes apply to every floor</label></div>
+    <div class="row"><button id="reset">Reset map to calibration.json</button></div>
+  </section>
+  <section>
+    <h2>Fit</h2>
+    <div id="metric" class="hint"></div>
+    <div class="row"><label>Samples</label><select id="who"><option value="all">everyone</option><option value="def">defenders</option><option value="atk">attackers</option></select></div>
+    <div class="row"><label>Map</label><input id="alpha" type="range" min="0.1" max="1" step="0.05" value="1"></div>
+    <div class="row"><label>Dot size</label><input id="dot" type="range" min="1" max="8" step="0.5" value="2.5"></div>
+    <div class="row"><label></label><label style="min-width:auto"><input id="others" type="checkbox"> show other floors' samples (grey)</label></div>
+    <div class="row"><label></label><label style="min-width:auto"><input id="lines" type="checkbox" checked> join samples into paths</label></div>
+  </section>
+  <section>
+    <h2>Result</h2>
+    <p class="hint">Saved in this browser as you go. Paste the entry into <code>maps/calibration.json</code>, or download the whole file with this map merged in.</p>
+    <textarea id="out" readonly></textarea>
+    <div class="row"><button id="copy">Copy entry</button><button id="download">Download calibration.json</button></div>
+  </section>
+  <section>
+    <h2>Data</h2>
+    <p class="hint">Drop round exports (<code>r6-dissect -m round.rec -o round.json</code>) or sample files here to add maps.</p>
+  </section>
+</aside>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const LOCAL = location.protocol.startsWith("http") && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const SAMPLE_DIR = "../tmp/caltool/samples/"; // a repository checkout served over HTTP
+const LOCAL_IMAGES = "../tmp/sm/"; // local copies of siegemaps images not yet pushed
+const SAMPLE_MAPS = ["KanalY11", "OregonY11", "CoastlineY10", "OutbackY11", "Outback", "CalypsoCasino", "ConsulateY10"];
+// Maps that have no calibration yet: siegemaps folder and floor files, used to start one.
+const NEW_MAPS = { Outback: ["outback", ["1f", "2f"]], OutbackY11: ["outback", ["1f", "2f"]] };
+const ORIENT = { flipY: [1, 0, 0, -1], rot180: [-1, 0, 0, -1], identity: [1, 0, 0, 1], flipX: [-1, 0, 0, 1],
+  swap: [0, 1, 1, 0], swap_flipY: [0, 1, -1, 0], swap_flipX: [0, -1, 1, 0], swap_rot180: [0, -1, -1, 0] };
+
+const canvas = $("c"), ctx = canvas.getContext("2d");
+const st = { cal: null, samples: {}, map: null, floors: [], fi: 0, view: { s: 0.2, x: 0, y: 0 }, mode: "dots", imgs: {}, loaded: {}, gray: {} };
+
+// ---------- transform helpers ----------
+function decompose(m) {
+  const sx = Math.hypot(m[0][0], m[0][1]), sy = Math.hypot(m[1][0], m[1][1]);
+  const sign = [Math.sign(m[0][0]), Math.sign(m[0][1]), Math.sign(m[1][0]), Math.sign(m[1][1])];
+  const o = Object.keys(ORIENT).find((k) => ORIENT[k].every((v, i) => v === sign[i])) || "flipY";
+  return { o, sx, sy };
+}
+function compose(f) {
+  const O = ORIENT[f.o];
+  return [[O[0] * f.sx, O[1] * f.sx], [O[2] * f.sy, O[3] * f.sy]];
+}
+function toPx(f, x, y) { const m = compose(f); return [m[0][0] * x + m[0][1] * y + f.ox, m[1][0] * x + m[1][1] * y + f.oy]; }
+function toWorld(f, px, py) {
+  const m = compose(f), a = px - f.ox, b = py - f.oy, det = m[0][0] * m[1][1] - m[0][1] * m[1][0];
+  return [(m[1][1] * a - m[0][1] * b) / det, (-m[1][0] * a + m[0][0] * b) / det];
+}
+const inZ = (f, z) => (f.zlo == null || z >= f.zlo) && (f.zhi == null || z < f.zhi);
+
+// ---------- loading ----------
+async function getJSON(url) { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) throw new Error(url); return r.json(); }
+async function loadCal() {
+  for (const u of ["../maps/calibration.json", "calibration.json", "https://raw.githubusercontent.com/nicktstewart/r6-dissect/main/maps/calibration.json"]) {
+    try { return await getJSON(u); } catch (_) { /* next */ }
+  }
+  throw new Error("calibration.json not found");
+}
+function addExport(d) {
+  if (d.x && d.map) { st.samples[d.map] = d; return d.map; } // a prepared sample file
+  const name = d.map && d.map.name; if (!name || !d.movement) return null;
+  const roles = Object.fromEntries((d.players || []).map((p) => [p.username, p.role]));
+  const S = st.samples[name] || (st.samples[name] = { map: name, x: [], y: [], z: [], d: [], r: [], rounds: 0 });
+  S.rounds++;
+  for (const mv of d.movement) for (const s of mv.samples) {
+    S.x.push(s.x); S.y.push(s.y); S.z.push(s.z); S.d.push(roles[mv.username] === "Defense" ? 1 : 0); S.r.push(S.rounds);
+  }
+  return name;
+}
+function loadImage(file) {
+  if (st.imgs[file]) return st.imgs[file];
+  const bases = (LOCAL ? [LOCAL_IMAGES] : []).concat([st.cal._about.imageBase]);
+  st.imgs[file] = new Promise((resolve) => {
+    const tryAt = (i) => {
+      if (i >= bases.length) return resolve(null);
+      const img = new Image(); img.crossOrigin = "anonymous";
+      img.onload = () => { st.loaded[file] = img; resolve(img); draw(); }; img.onerror = () => tryAt(i + 1);
+      img.src = bases[i] + file;
+    };
+    tryAt(0);
+  });
+  return st.imgs[file];
+}
+async function grayOf(file) {
+  if (st.gray[file]) return st.gray[file];
+  const img = await loadImage(file); if (!img) return null;
+  const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  try {
+    const px = g.getImageData(0, 0, c.width, c.height).data, out = new Uint8Array(c.width * c.height);
+    for (let i = 0; i < out.length; i++) out[i] = (px[4 * i] * 0.3 + px[4 * i + 1] * 0.59 + px[4 * i + 2] * 0.11) | 0;
+    return (st.gray[file] = { w: c.width, h: c.height, v: out });
+  } catch (_) { return null; } // cross-origin image without CORS
+}
+
+// ---------- map state ----------
+function floorsFromCal(name) {
+  const e = st.cal.maps[name];
+  if (e) return e.floors.map((f) => ({ name: f.name, file: f.file, zlo: f.z[0], zhi: f.z[1], ox: f.offset[0], oy: f.offset[1], ...decompose(f.matrix) }));
+  const [slug, files] = NEW_MAPS[name] || [name.toLowerCase(), ["1f"]];
+  return files.map((f, i) => ({ name: f.toUpperCase(), file: `assets/map-sources/${slug}/${f}.jpg`, zlo: null, zhi: null, o: "flipY", sx: 60, sy: 60, ox: 2500, oy: 1875, i }));
+}
+function save() {
+  try { localStorage.setItem("cal:" + st.map, JSON.stringify(st.floors)); } catch (_) { /* storage off */ }
+  writeOut();
+}
+async function selectMap(name) {
+  st.map = name;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("cal:" + name)); } catch (_) { /* none */ }
+  st.floors = saved || floorsFromCal(name);
+  if (!saved && !st.cal.maps[name]) autoZ();
+  renderTabs(); await selectFloor(busiest(), true);
+}
+function autoZ() { // split a new map's floors at the biggest gaps in the z histogram
+  const S = st.samples[st.map]; if (!S || st.floors.length < 2) return;
+  const z = Float64Array.from(S.z).sort(), n = st.floors.length, gaps = [];
+  for (let i = 1; i < z.length; i++) if (z[i] - z[i - 1] > 0.8) gaps.push([z[i] - z[i - 1], (z[i] + z[i - 1]) / 2]);
+  const cuts = gaps.sort((a, b) => b[0] - a[0]).slice(0, n - 1).map((g) => +g[1].toFixed(1)).sort((a, b) => a - b);
+  st.floors.forEach((f, i) => { f.zlo = i ? cuts[i - 1] ?? null : null; f.zhi = cuts[i] ?? null; });
+}
+function busiest() {
+  const S = st.samples[st.map]; if (!S) return 0;
+  const n = st.floors.map((f) => S.z.filter((z) => inZ(f, z)).length);
+  return n.indexOf(Math.max(...n));
+}
+async function selectFloor(i, fit) {
+  st.fi = i; renderTabs(); syncInputs();
+  const f = st.floors[i], img = await loadImage(f.file);
+  if (fit && img) {
+    const r = canvas.getBoundingClientRect(), s = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
+    st.view = { s, x: (r.width - img.naturalWidth * s) / 2, y: (r.height - img.naturalHeight * s) / 2 };
+  }
+  grayOf(f.file).then(() => { metric(); draw(); });
+  writeOut(); draw();
+}
+function renderTabs() {
+  const box = $("floors"); box.innerHTML = "";
+  st.floors.forEach((f, i) => {
+    const b = document.createElement("button"); b.textContent = f.name; b.className = i === st.fi ? "on" : "";
+    b.onclick = () => selectFloor(i, false); box.appendChild(b);
+  });
+}
+function syncInputs() {
+  const f = st.floors[st.fi];
+  $("orient").value = f.o; $("sx").value = +f.sx.toFixed(3); $("sy").value = +f.sy.toFixed(3);
+  $("ox").value = +f.ox.toFixed(1); $("oy").value = +f.oy.toFixed(1);
+  $("zlo").value = f.zlo ?? ""; $("zhi").value = f.zhi ?? "";
+}
+
+// ---------- edits ----------
+function moveOffset(dx, dy) {
+  const targets = $("linkO").checked ? st.floors : [st.floors[st.fi]];
+  for (const f of targets) { f.ox += dx; f.oy += dy; }
+  syncInputs(); save(); metricSoon(); draw();
+}
+function setScale(sx, sy) { // keep the world point under the screen centre where it is
+  const r = canvas.getBoundingClientRect(), cur = st.floors[st.fi];
+  const pc = [(r.width / 2 - st.view.x) / st.view.s, (r.height / 2 - st.view.y) / st.view.s];
+  const ksx = sx / cur.sx, ksy = sy / cur.sy;
+  const targets = $("linkS").checked ? st.floors : [cur];
+  for (const f of targets) {
+    const w = toWorld(f, pc[0], pc[1]);
+    f.sx *= ksx; f.sy *= ksy;
+    const p = toPx(f, w[0], w[1]); f.ox += pc[0] - p[0]; f.oy += pc[1] - p[1];
+  }
+  syncInputs(); save(); metricSoon(); draw();
+}
+function nudgeScale(d) { const f = st.floors[st.fi]; setScale(Math.max(1, f.sx + d), $("lockxy").checked ? Math.max(1, f.sx + d) : f.sy); }
+
+// ---------- drawing ----------
+function draw() {
+  const r = canvas.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  if (canvas.width !== Math.round(r.width * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+  const f = st.floors[st.fi]; if (!f) return;
+  const v = st.view;
+  ctx.save(); ctx.translate(v.x, v.y); ctx.scale(v.s, v.s);
+  const img = st.loaded[f.file];
+  if (img) { ctx.globalAlpha = +$("alpha").value; ctx.drawImage(img, 0, 0); ctx.globalAlpha = 1; }
+  else loadImage(f.file);
+  ctx.restore();
+  const S = st.samples[st.map]; if (!S) { hud(); return; }
+  const who = $("who").value, dot = +$("dot").value, lines = $("lines").checked, others = $("others").checked;
+  const m = compose(f), n = S.x.length;
+  const sp = (i) => [v.x + v.s * (m[0][0] * S.x[i] + m[0][1] * S.y[i] + f.ox), v.y + v.s * (m[1][0] * S.x[i] + m[1][1] * S.y[i] + f.oy)];
+  const pass = (i) => who === "all" || (who === "def") === (S.d[i] === 1);
+  if (others) {
+    ctx.fillStyle = "rgba(128,128,128,0.35)";
+    for (let i = 0; i < n; i++) if (pass(i) && !inZ(f, S.z[i])) { const [x, y] = sp(i); ctx.fillRect(x - 1, y - 1, 2, 2); }
+  }
+  if (lines) {
+    ctx.lineWidth = Math.max(1, dot * 0.6); ctx.globalAlpha = 0.75;
+    for (const team of [0, 1]) {
+      ctx.strokeStyle = team ? "#1f6fd1" : "#e0561b"; ctx.beginPath();
+      let prev = -1;
+      for (let i = 0; i < n; i++) {
+        if (S.d[i] !== team || !pass(i) || !inZ(f, S.z[i])) { prev = -1; continue; }
+        const [x, y] = sp(i);
+        if (prev >= 0 && S.r[i] === S.r[prev] && Math.hypot(S.x[i] - S.x[prev], S.y[i] - S.y[prev]) < 2) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+        prev = i;
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  for (let i = 0; i < n; i++) {
+    if (!pass(i) || !inZ(f, S.z[i])) continue;
+    const [x, y] = sp(i); ctx.fillStyle = S.d[i] ? "#1f6fd1" : "#e0561b";
+    ctx.fillRect(x - dot / 2, y - dot / 2, dot, dot);
+  }
+  hud();
+}
+function hud() {
+  const f = st.floors[st.fi]; if (!f) return;
+  $("hud").textContent = `${st.map} ${f.name}  ${f.o}  scale ${f.sx.toFixed(2)}${f.sx !== f.sy ? " × " + f.sy.toFixed(2) : ""} px/m  offset ${f.ox.toFixed(1)}, ${f.oy.toFixed(1)}  view ${(st.view.s * 100).toFixed(0)}%`;
+}
+let metricTimer = 0;
+function metricSoon() { clearTimeout(metricTimer); metricTimer = setTimeout(metric, 120); }
+function metric() {
+  const f = st.floors[st.fi], S = st.samples[st.map], g = f && st.gray[f.file];
+  if (!S) { $("metric").textContent = "No samples for this map yet."; return; }
+  let n = 0, wall = 0, out = 0;
+  const m = compose(f), who = $("who").value;
+  for (let i = 0; i < S.x.length; i++) {
+    if (!inZ(f, S.z[i]) || (who !== "all" && (who === "def") !== (S.d[i] === 1))) continue;
+    n++;
+    if (!g) continue;
+    const px = Math.round(m[0][0] * S.x[i] + m[0][1] * S.y[i] + f.ox), py = Math.round(m[1][0] * S.x[i] + m[1][1] * S.y[i] + f.oy);
+    if (px < 0 || py < 0 || px >= g.w || py >= g.h) { out++; continue; }
+    if (g.v[py * g.w + px] < 110) wall++;
+  }
+  $("metric").innerHTML = `<b>${n}</b> samples on this floor (${S.rounds} rounds)` +
+    (g ? ` · <b>${n ? (100 * wall / n).toFixed(1) : 0}%</b> on a wall · <b>${n ? (100 * out / n).toFixed(1) : 0}%</b> off the image` : " · wall check unavailable") +
+    `<br>Lower "on a wall" is better, but people hug walls, so judge by eye.`;
+}
+
+// ---------- output ----------
+function entry() {
+  return { floors: st.floors.map((f) => ({ name: f.name, file: f.file, z: [f.zlo, f.zhi], matrix: compose(f).map((r) => r.map((v) => +v.toFixed(3))), offset: [+f.ox.toFixed(1), +f.oy.toFixed(1)] })) };
+}
+function writeOut() { if (st.map) $("out").value = JSON.stringify({ [st.map]: entry() }, null, 1); }
+
+// ---------- input ----------
+let drag = null, space = false;
+const stage = $("stage");
+stage.addEventListener("contextmenu", (e) => e.preventDefault());
+stage.addEventListener("pointerdown", (e) => {
+  drag = { x: e.clientX, y: e.clientY, pan: e.button !== 0 || space };
+  stage.setPointerCapture(e.pointerId); stage.classList.add("dragging");
+});
+stage.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) { st.view.x += dx; st.view.y += dy; draw(); return; }
+  if (st.mode === "dots") moveOffset(dx / st.view.s, dy / st.view.s);
+  else { st.view.x += dx; st.view.y += dy; moveOffset(-dx / st.view.s, -dy / st.view.s); }
+});
+stage.addEventListener("pointerup", () => { drag = null; stage.classList.remove("dragging"); });
+stage.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top, k = Math.exp(-e.deltaY * 0.0015);
+  st.view.x = mx - (mx - st.view.x) * k; st.view.y = my - (my - st.view.y) * k; st.view.s *= k; draw();
+}, { passive: false });
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT") return;
+  const step = e.shiftKey ? 5 : 0.5;
+  const k = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (k) { e.preventDefault(); moveOffset(k[0], k[1]); return; }
+  if (e.key === "[" || e.key === "{") nudgeScale(e.shiftKey ? -1 : -0.1);
+  else if (e.key === "]" || e.key === "}") nudgeScale(e.shiftKey ? 1 : 0.1);
+  else if (e.key === " ") { space = true; e.preventDefault(); }
+  else if (/^[1-9]$/.test(e.key) && +e.key <= st.floors.length) selectFloor(+e.key - 1, false);
+});
+addEventListener("keyup", (e) => { if (e.key === " ") space = false; });
+addEventListener("resize", draw);
+$("modeDots").onclick = () => { st.mode = "dots"; $("modeDots").className = "on"; $("modeMap").className = ""; };
+$("modeMap").onclick = () => { st.mode = "map"; $("modeMap").className = "on"; $("modeDots").className = ""; };
+$("orient").onchange = () => { st.floors[st.fi].o = $("orient").value; save(); metricSoon(); draw(); };
+$("sx").onchange = () => setScale(+$("sx").value, $("lockxy").checked ? +$("sx").value : st.floors[st.fi].sy);
+$("sy").onchange = () => setScale(st.floors[st.fi].sx, +$("sy").value);
+$("ox").onchange = () => moveOffset(+$("ox").value - st.floors[st.fi].ox, 0);
+$("oy").onchange = () => moveOffset(0, +$("oy").value - st.floors[st.fi].oy);
+const zval = (s) => (s === "" ? null : +s);
+$("zlo").onchange = () => { st.floors[st.fi].zlo = zval($("zlo").value); save(); metric(); draw(); };
+$("zhi").onchange = () => { st.floors[st.fi].zhi = zval($("zhi").value); save(); metric(); draw(); };
+for (const id of ["who", "alpha", "dot", "others", "lines"]) $(id).oninput = () => { metricSoon(); draw(); };
+$("reset").onclick = () => { try { localStorage.removeItem("cal:" + st.map); } catch (_) { /* */ } selectMap(st.map); };
+$("copy").onclick = async () => { const t = $("out").value.replace(/^\{\n|\n\}$/g, ""); try { await navigator.clipboard.writeText(t); $("copy").textContent = "Copied"; } catch (_) { $("out").select(); } setTimeout(() => ($("copy").textContent = "Copy entry"), 1500); };
+$("download").onclick = () => {
+  const cal = JSON.parse(JSON.stringify(st.cal)); cal.maps[st.map] = entry();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(cal, null, 1)], { type: "application/json" }));
+  a.download = "calibration.json"; a.click();
+};
+$("map").onchange = () => selectMap($("map").value);
+addEventListener("dragover", (e) => e.preventDefault());
+addEventListener("drop", async (e) => {
+  e.preventDefault(); let last = null;
+  for (const file of e.dataTransfer.files) { try { last = addExport(JSON.parse(await file.text())) || last; } catch (_) { /* not JSON */ } }
+  if (last) { fillMaps(); $("map").value = last; selectMap(last); }
+});
+function fillMaps() {
+  const names = [...new Set([...Object.keys(st.samples), ...Object.keys(st.cal.maps)])].sort((a, b) => (st.samples[b] ? 1 : 0) - (st.samples[a] ? 1 : 0) || a.localeCompare(b));
+  $("map").innerHTML = names.map((n) => `<option value="${n}">${n}${st.samples[n] ? "" : " (no samples)"}</option>`).join("");
+}
+
+// ---------- start ----------
+(async () => {
+  $("orient").innerHTML = Object.keys(ORIENT).map((k) => `<option>${k}</option>`).join("");
+  st.cal = await loadCal();
+  if (LOCAL) await Promise.all(SAMPLE_MAPS.map(async (m) => { try { addExport(await getJSON(SAMPLE_DIR + m + ".json")); } catch (_) { /* none */ } }));
+  fillMaps();
+  const first = new URLSearchParams(location.search).get("map") || Object.keys(st.samples)[0] || Object.keys(st.cal.maps)[0];
+  $("map").value = first; await selectMap(first);
+  $("status").textContent = `${Object.keys(st.samples).length} maps with samples`;
+})();
+</script>
+</body>
+</html>

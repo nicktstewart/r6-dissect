@@ -105,9 +105,10 @@ WebAssembly build.
 ### Map calibration
 
 [maps/calibration.json](maps/calibration.json) maps replay world coordinates (metres) onto floor-plan
-pixels for each map and floor, and picks the floor from `z`. Calibrated: Bank, Border, Chalet, Clubhouse, Coastline,
-Consulate, Fortress, Kafe Dostoyevsky, Kanal, Lair, Nighthaven Labs, Oregon (Tier 3 is drawn on the top floor) and
-Villa. The floor plans are not in this repository:
+pixels for each map and floor, and picks the floor from `z`. Calibrated: Bank, Border, Calypso Casino, Chalet, Clubhouse, Coastline,
+Consulate, Fortress, Kafe Dostoyevsky, Kanal, Lair, Nighthaven Labs, Oregon (Tier 3 is drawn on the top floor),
+Outback and Villa. Check or adjust a calibration by eye with [viewer/calibrate.html](viewer/calibrate.html):
+it draws the round exports' movement over each floor plan and lets you drag either layer into place. The floor plans are not in this repository:
 the viewer loads them from [nicktstewart/siegemaps](https://github.com/nicktstewart/siegemaps)
 (`assets/map-sources`), based on Sternab's map collection.
 Rounds on a map without a calibration still open: the viewer draws all floors on a plain 5 m grid.

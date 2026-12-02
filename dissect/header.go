@@ -121,6 +121,7 @@ const (
 	VillaY10           Map = 409325881472
 	CoastlineY10       Map = 436375283234
 	KanalY11           Map = 441408792952 // Kanal in a Y11S4 custom game (2026-12-02); the older Kanal is 1460220617
+	OutbackY11         Map = 441825219764 // Outback in a Y11S4 custom game (2026-12-02); the older Outback is 362605108559
 	BankY10            Map = 413779563590
 	BorderY10          Map = 407987100456
 	ChaletY10          Map = 407558616688
