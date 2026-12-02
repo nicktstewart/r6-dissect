@@ -2,6 +2,8 @@
 
 Replay parser, CLI and 2D round viewer for Rainbow Six Siege match replays (`.rec`, the Dissect format).
 
+**Try the viewer: [nicktstewart.github.io/r6-dissect](https://nicktstewart.github.io/r6-dissect/)**. Drop a round's `.rec` onto the map.
+
 This fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) reads far more of the replay
 than the header and kill feed: every player's position, facing, camera aim and stance on every update, exact
 deaths, health and damage, loadouts, the scoreboard, plant and disable attribution, gadgets and their owners,
@@ -10,7 +12,7 @@ and current for Y11S3.
 
 - **CLI**: `r6-dissect -m round.rec -o round.json`
 - **Go library**: `github.com/nicktstewart/r6-dissect/dissect`
-- **Browser**: the [viewer](viewer/) parses a `.rec` in the browser with WebAssembly and plays the round
+- **Browser**: the [viewer](https://nicktstewart.github.io/r6-dissect/) parses a `.rec` in the browser with WebAssembly and plays the round
   back on the floor plans. Nothing is uploaded.
 - **Format notes**: [docs/FORMAT.md](docs/FORMAT.md) explains how each part of the replay was decoded.
 
@@ -79,7 +81,8 @@ knife damage and the victim for 77 % of melee kills (232 rounds).
 
 ## 2D viewer
 
-[viewer/](viewer/) is a static page with no build step and no dependencies.
+Open it at **[nicktstewart.github.io/r6-dissect](https://nicktstewart.github.io/r6-dissect/)**. To run it locally instead: [viewer/](viewer/) is a
+static page with no build step and no dependencies.
 
 ```bash
 sh scripts/build-wasm.sh          # builds viewer/r6-dissect.wasm and copies wasm_exec.js
