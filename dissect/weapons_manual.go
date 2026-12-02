@@ -18,9 +18,28 @@ func init() {
 		// Brava's secondary in a Y11S4 flex round (magazine 12, reserve 84): of her two secondaries the Super
 		// Shorty is known (magazine 3), so this is the USP40.
 		0x91D79A2E8: {"USP40", "weapon"},
+		// Oryx's primary in a Y11S4 solo/duo round (magazine 7, reserve 43): of his two primaries only the SPAS-12
+		// holds 7 shells (the T-5 SMG is a 30-round SMG).
+		0x31ABCC90A: {"SPAS-12", "weapon"},
+		// Frost's primary in 7 local Y11S2 rounds (magazine 8, reserve 41; 1 kill): her other primary, the 9mm C1,
+		// is known, so this shotgun is the Super 90.
+		0x31ABCC916: {"Super 90", "weapon"},
+		// Gridlock's primary in 3 local Y11S2 rounds (magazine 60, reserve 180; 1 kill): her other primary, the F90
+		// (36 rounds), is known, so this is the M249 SAW.
+		0x271E615D87: {"M249 SAW", "weapon"},
 	} {
 		if _, ok := weaponNames[hash]; !ok {
 			weaponNames[hash] = info
 		}
+	}
+	// Corrections to weapons_generated.go, which guessed these from pro loadouts. Keep them until the
+	// generator is fixed, or a regeneration brings the wrong names back.
+	for hash, info := range map[uint64]weaponInfo{
+		// Fuze's gadget slot: named Ballistic Shield because the generator equated shield loadouts' gadget
+		// with the shield, but Fuze carries it with the AK-12 too (5 local Y11S4 rounds). His gadget is the
+		// Cluster Charge; the shield is his primary (0x573E569725).
+		0x1F1E397950: {"Cluster Charge", "gadget"},
+	} {
+		weaponNames[hash] = info
 	}
 }

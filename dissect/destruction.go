@@ -70,11 +70,12 @@ func init() {
 		"machine pistol": {"SMG-11", "SMG-12", "Bearing 9", "C75 Auto", "SPSMG9"},
 		"pistol": {"5.7 USG", "LFP586", "GSh-18", "M45 MEUSOC", "P226 Mk 25", "P229", "P9", "P12", "PMM", "PRB92", "Q-929", "RG15",
 			"SDP 9mm", "Mk1 9mm", "1911 TACOPS", ".44 Mag Semi-Auto", "Keratos .357", "P-10C", "Luison", "TACIT .45", "Reaper MK2", "USP40"},
-		"hand cannon":  {"D-50", ".44 Vendetta"},
-		"DMR":          {"417", "Mk 14 EBR", "OTs-03", "CAMRS", "SR-25", "AR-15.50", "PMR90A2"},
-		"sniper":       {"CSRX 300"},
-		"LMG":          {"6P41", "G8A1", "M249", "LMG-E", "T-95 LSW", "DP27", "ALDA 5.56"},
-		"shotgun":      {"ACS12", "M590A1", "M870", "M1014", "SG-CQB", "SPAS-15", "SuperNova", "FO-12", "Super Shorty", "ITA12L", "ITA12S", "SIX12", "SIX12 SD", "Bailiff 410", "Skeleton Key"},
+		"hand cannon": {"D-50", ".44 Vendetta"},
+		"DMR":         {"417", "Mk 14 EBR", "OTs-03", "CAMRS", "SR-25", "AR-15.50", "PMR90A2"},
+		"sniper":      {"CSRX 300"},
+		"LMG":         {"6P41", "G8A1", "M249", "LMG-E", "T-95 LSW", "DP27", "ALDA 5.56", "M249 SAW"},
+		"shotgun": {"ACS12", "M590A1", "M870", "M1014", "SG-CQB", "SPAS-15", "SuperNova", "FO-12", "Super Shorty", "ITA12L", "ITA12S", "SIX12", "SIX12 SD", "Bailiff 410", "Skeleton Key",
+			"SPAS-12", "SASG-12", "Super 90"},
 		"slug shotgun": {"BOSG.12.2", "TCSG12", "Glaive-12"},
 	} {
 		for _, n := range names {
