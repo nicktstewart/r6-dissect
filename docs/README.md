@@ -59,6 +59,7 @@ Topics:
 | [Operator bans](format/bans.md) | ban entries, banning team |
 | [Property channel](format/property-channel.md) | column layout, what is known |
 | [Season changes](format/seasons.md) | what changed per version, Y11S3 → Y11S4 in detail |
+| [Hash names](format/hash-names.md) | CRC32 names of the property and class hashes used in these pages |
 | [Not yet decoded](format/open-questions.md) | known unknowns and open questions |
 
 Separate from the format:
