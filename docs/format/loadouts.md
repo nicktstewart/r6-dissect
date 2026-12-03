@@ -4,7 +4,7 @@ Each player's inventory is a tree of replicated objects in the game-events chann
 → five slots → item, with ammo hanging off each slot. The item type is the same u64 hash the kill feed's weapon
 field (`65DD6CF8`) carries. Y11S2+.
 
-Code: `dissect/loadout.go`, `dissect/weapons_generated.go`, `dissect/weapons_manual.go`.
+Code: `dissect/loadout.go`, `dissect/weapons_generated.go`, `dissect/weapons_manual.go`, `dissect/reloads.go`.
 
 ## Loadout records
 
@@ -55,6 +55,44 @@ kills. The rest are melee, Goyo's Volcán Canister set off by someone else, the 
   semi-automatic DMRs and pump shotguns. Gadgets with a count drop the same way when used.
 - Balance changes show in the ammo. With Y11S3 the SMG-12 went from 32 rounds (August 2026 rounds) to 22 (from
   September), and the CSRX 300's reserve went from 30 to 45.
+
+## Reloads
+
+Code: `dissect/hud.go`, `dissect/reloads.go`. JSON: `reloads` (with `--movement`).
+
+The HUD channel (`HUDChannel`, CRC32 hash `0BDD8FA9`, read through `dissect/channels.go`) replicates the HUD's view
+models with the same operations as the game-events objects:
+
+```
+[u8 k] k × ([u32 len] lots)
+lot: 18 [u64 root][u32 class][u32 n] n ops,  or  19 [u64 receiver][u64 root][u32 class][u32 n] n ops
+op:  22 [u32 hash][u8 len][value] | 23 [u64 object][u32 hash][u8 len][value] | 26 [u32 hash][u32 index][u8 len][value]
+     1A [u32 hash][u64 ref][u32 class] | 1B [u64 object][u32 hash][u64 ref][u32 class] | 1E [u32 hash][u32 index][u64 ref][u32 class]
+```
+
+The current object starts as the lot's root and changes with each `23` and `1B`. The framing and the property name
+`IsReloading` (`D55F88F8`, a u8 set to 1 while reloading) are from the open pull request
+[SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2) (MIT, `format/hud.go`,
+`format/hud_state.go`). Every HUD entry of the local rounds reads exactly.
+
+The object of `IsReloading` is the weapon's **slot object** from the loadout records above (131 of 131 objects in 10
+rounds: 87 primary, 36 secondary, 8 gadget slots), so the record names the player, the slot and the item, for all
+ten players and not only the recording one. A reload runs from the flag's rise to its fall; `end` is absent when the
+flag is still set at the end of the recording (a player who died reloading).
+
+`before` and `after` are the slot's loaded rounds (`DE96CA77`) at the start and 0.3 s after the end (−1 when
+unknown), and `refilled` is set when they rose in between. Reloads cancelled by sprinting or switching weapons are
+not refilled.
+
+| Check | Y11S4 (100 rounds) | Y11S3 (26) | Y11S2 (15) |
+| --- | --- | --- | --- |
+| reloads | 3,306 | 1,237 | 655 |
+| ended reloads that refilled the magazine | 86.2 % of 3,235 | 86.8 % of 1,207 | 89.9 % of 641 |
+| rises of a gun's loaded rounds inside a reload of that slot | 97.0 % of 3,408 | 99.9 % of 1,457 | 100 % of 763 |
+
+Reloads last a median 2.0 s (p10 0.5 s, p90 3.9 s). Shotguns refill one shell at a time, so one reload covers
+several rises. Over all 141 rounds, 249 rises fell outside any reload: 112 on gadget slots, 132 on primaries and 5
+on secondaries; their cause is open.
 
 ## Weapon names
 

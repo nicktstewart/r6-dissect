@@ -4,7 +4,7 @@ The entity channel is the bulk of a replay (about 85 % of the decompressed data)
 update and removal of dynamic entities: characters, drones, gadgets, carried items, ropes. Player tracks, aim,
 stance and vaults come from here.
 
-Code: `dissect/movement.go`, `dissect/entities.go`, `dissect/aim.go`, `dissect/bodies.go`.
+Code: `dissect/movement.go`, `dissect/entities.go`, `dissect/aim.go`, `dissect/bodies.go`, `dissect/posture.go`.
 Objects, assets and ownership are on [Objects and ownership](objects.md).
 
 ## Record layout
@@ -142,9 +142,95 @@ Speeds with the posture held confirm it: standing p99 4.8 m/s, crouched 3.6 m/s,
 
 Eye heights the parser uses: 1.6 m standing, 1.1 m crouched, 0.35 m prone, linear in between.
 
-**Movement state (not exported).** The same records hold a u32 movement state: 0 idle, 1–4 rising with speed,
-5 traversal (every vault, climb and the death animation reads 5 from the first rise to the landing). It sat 44
-bytes before the stance marker in the layouts checked, but its offset moves between layouts, so it is not used.
+### Posture
+
+Code: `dissect/posture.go`. JSON: each movement track's `postures` list and the death fields below.
+
+Character updates carry the character's animation variables as one table:
+
+```
+[u16 len1][u32 schema][u16 len2][variables]
+```
+
+The schema hash names the layout, which changes every season. The table, the schema hashes and most field offsets
+come from the open pull request [SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2)
+(MIT, `format/entity.go`: `AnimSchemas`, `DecodeActorPosture`, `DecodeY11S3DeathReaction`). That code looks for the
+table only after the marker `0C B2 B9 4C`, which precedes it in under 1 % of updates (about 17 per player per
+round). The same table without the marker is in 99.7 % of character updates, and the [stance](#stance) pair
+`EC B2 2D 7C EC B2 2D 7C` sits inside it, so the parser finds the table from the stance marker and checks the hash
+and both lengths.
+
+Offsets from the schema hash:
+
+| Field | Y11S3 `2405010A` (722 / 694) | Y11S4 `1DA01F18` (726 / 698) |
+| --- | --- | --- |
+| stance marker | 188 | 188 |
+| u32 movement state | 64 | 100 |
+| f32 lean target (−90, 0, 90) | 136 | 152 |
+| u32 gait | 144 | 156 |
+| f32 ground pitch (degrees, on foot) | 224 | 232 |
+| u32 aiming down sights | 348 | 352 |
+| f32 ADS blend 0–1 | 484 | 468 |
+| u32 hit damage class (dead) | 44 | 48 |
+| u32 hit side (dead) | 56 | 60 |
+| u32 hit zone (dead) | 60 | 64 |
+
+The reference also lists a Y11S2 schema (`93FD52AC`) and five older ones; no table with the Y11S2 hash was found in
+the local Y11S2 rounds, so the parser decodes Y11S3 and Y11S4 only.
+
+**Movement state.**
+
+| Value | `state` | Check (Y11S4; 100 rounds, or 30 where marked) |
+| --- | --- | --- |
+| 0 | (on foot) | |
+| 1 | `interact` | every defuser disable reads 1 throughout; also short (0.2–1 s) gadget interactions (30) |
+| 2 | `ladder` | 55 % of its moving samples climb faster than 1 m/s with under 0.6 m/s horizontal motion (30) |
+| 4 | `vault` | the feet rise more than 0.25 m in 98 % of 815 vault episodes |
+| 5 | `phone` | while a player's own drone moves, the player reads 5 in 90 % of 66,283 drone samples |
+| 6 | `dead` | 99.8 % of its readings are after the death tick; read for 201 of 203 deaths (30) |
+| 7 | `downed` | 99.9 % of 4,927 samples inside a [down](health.md) |
+| 12 | `rappel` | 92 % of 48,620 samples inside a [rappel](rappel.md) interval |
+| 14 | `revive` | another player reads 14 in the 8 s before each of the 5 revives (30) |
+
+The reference names 6 "interact"; here it only follows deaths. The older note that the state field sat 44 bytes
+before the stance marker (5 for every vault) was a different, unstable reading.
+
+**Gait.** 0 idle, 1 slow, 2 walk, 3 run, 4 sprint, 5 airborne or dead. The median speed between consecutive samples
+by gait: 0.1, 0.6, 1.9, 2.8 and 3.9 m/s (Y11S4, 30 rounds).
+
+**Lean and ADS.** While sprinting (gait 4) the lean is 0 and ADS is off in 99.7 % of 534,520 readings, as the game
+forces. Of gun shots ([ammo](loadouts.md#ammo)), 82 % (Y11S4) and 84 % (Y11S3) are fired with ADS set; the flag
+agrees with the blend (over 0.5) in 96 % of readings (30 rounds). The lean target is ±90 in 38 % of readings
+(left 17 %, right 21 % in the reference's naming); the first animation bone moves sideways in opposite directions
+for the two values, but which one is left is not verified, so `lean` keeps the reference's sign.
+
+**Ground pitch.** On foot, the f32 pitch is within 5° of the camera block's pitch ([aim](#aim)) in 99.7 % of
+572,492 readings (30 rounds). It is not exported (the camera pitch already is).
+
+**`postures`.** Each movement track lists the posture when it changes: `state`, `gait`, `lean` and `ads` (zero
+values omitted), with the tick, phase, timer and elapsed time. An entry holds until the next. The list is taken from
+every update with the table, also when the body does not move (a player on the phone sends no positions), and ends
+at the death tick like the samples. About 2,700 entries per round.
+
+**Death hit.** The dead character's table holds the hit that killed it. Each death (`deaths`) gets, from the first
+`dead` reading within 1 s before to 3 s after its tick:
+
+| Field | Codes |
+| --- | --- |
+| `hitDamage` | 0 AR, 1 SMG, 2 LMG, 3 DMR (and the CSRX 300), 4 pistol (and hand cannons), 5 shotgun (and slugs), 6 machine pistol, 9 `explosive` (gadgets, melee, gas pipes); other codes are left empty |
+| `hitSide` | 1 front, 2 back, 3 left, 4 right, 6 blast: where the hit came from relative to the victim's body |
+| `hitZone`, `hitHead` | the body zone code; 1 and 17 are the head |
+
+The side codes differ from the reference's notes (2 left, 3 back); the bins here are the killer's bearing from the
+victim against the victim's body heading at death.
+
+| Check | Y11S4 | Y11S3 |
+| --- | --- | --- |
+| deaths with a feed kill that get a hit | 99.7 % of 630 | 100 % of 174 |
+| gun kills: damage class matches the weapon's class | 97.1 % of 587 | 93.6 % of 171 |
+| non-gun kills read `explosive` | 87.8 % of 41 | 3 of 3 |
+| `hitHead` equals the feed's headshot | 99.0 % of 628 | 98.9 % of 174 |
+| side matches the killer's bearing (front, back, left, right in 90° bins) | 90.9 % of 591 | 92.7 % of 165 |
 
 ### Interaction layouts
 

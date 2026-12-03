@@ -20,6 +20,7 @@ flex, solo/duo and custom games recorded on 2026-12-02; pro rounds of Y11S4 have
 | New weapon | | MBZ-19 (`68C17C144A`, carried asset `C17C147F`, kind 102) for Jäger, Warden and Thunderbird | [Loadouts](loadouts.md#added-by-hand-y11s2y11s4) |
 | Armor | maximum and health rise in one record | can arrive in two records 8 ticks apart | [Health](health.md#reading-changes) |
 | Stance | posture f32 60 bytes after `7C2DB2EC 7C2DB2EC` | 76 bytes after it | [Entities](entities.md#stance) |
+| Animation table | schema `2405010A` (722 bytes) | schema `1DA01F18` (726 bytes): movement state, lean, gait and the death hit at new offsets | [Entities](entities.md#posture) |
 | Solo custom games | | a team without players never gets the defuser handle and no plant completion row is written | [Defuser](defuser.md#reading-an-attempt) |
 
 The parser reads the version's slot layout first and falls back to the other only if it links more players, so
