@@ -31,8 +31,16 @@ with the context.
 - The non-`0x80` update layouts beyond their interaction target (`0x0330`, `0x0530`, `0x0638`, …)
   ([Entities](entities.md#interaction-layouts)).
 - Camera block mask bits `0x40`, `0x80`, `0x100000` and others ([Entities](entities.md#aim)).
-- A stable offset for the movement state field (traversal = 5) across layouts.
+- Which sign of the [posture](entities.md#posture) lean value is left; the animation table's other variables,
+  and its schema in Y11S2 replays.
 - The rope's `0x0440` and `0x04C0` layouts ([Rappel](rappel.md#rope-updates)).
+
+## Side channels
+
+- [Pings](pings.md): the flag and channel fields, kind 2, who spotted a spotted enemy, and the 42-byte second list.
+- [Decals](decals.md): types 88, 92, 93 and 104, the sizes at +16 and the last 26 bytes, the zone records, and why a
+  fifth of the Y11S4 bullet holes match no destruction hit.
+- [Reloads](loadouts.md#reloads): the HUD channel's other view models, and the loaded-round rises outside reloads.
 
 ## Game-events channel
 

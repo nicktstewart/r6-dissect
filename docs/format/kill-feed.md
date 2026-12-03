@@ -150,6 +150,9 @@ replays.
 Validated on 2,870 deaths in 420 rounds over 8 leagues: every death has a feed row, 2,869 a scoreboard death,
 and scoreboard round deaths equal feed deaths for every player.
 
+With movement, Y11S3 and Y11S4 deaths also carry the killing hit from the dead character's animation table:
+`hitDamage`, `hitSide`, `hitZone` and `hitHead` ([Posture](entities.md#posture)).
+
 ## Not decoded
 
 - The down (DBNO) tick in this channel (it is in the [health component](health.md)).

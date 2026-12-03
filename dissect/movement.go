@@ -58,6 +58,9 @@ type PlayerMovement struct {
 	Static    bool             `json:"static,omitempty"`
 	DeathTick int              `json:"deathTick,omitempty"` // the track ends here (see trimAfterDeath)
 	Samples   []MovementSample `json:"samples"`
+	// Postures lists the character's posture each time it changes (posture.go, Y11S3 and Y11S4, with
+	// movement), also while the body does not move; each entry holds until the next one.
+	Postures []PostureChange `json:"postures,omitempty"`
 }
 
 type tickBlock struct {
@@ -98,6 +101,14 @@ func (r *Reader) readMovement() {
 	for entity := range owners {
 		stance[entity] = 1 // standing until the first posture value
 	}
+	postures := make(map[uint64][]postureAt, len(owners))
+	deathTicks := make(map[int]int, len(r.Deaths))
+	for k, d := range r.Deaths {
+		if p := r.PlayerIndexByUsername(d.Username); p >= 0 {
+			deathTicks[p] = k
+		}
+	}
+	reacted := make(map[int]bool)
 	aimSamples := os.Getenv("R6_AIM_SAMPLES") == "1"
 	views := make(map[string][]viewSample, len(owners))
 	for i := indexFrom(r.b, movementMarker, 12); i >= 0; i = indexFrom(r.b, movementMarker, i+1) {
@@ -126,6 +137,21 @@ func (r *Reader) readMovement() {
 		}
 		if s, ok := characterStance(r.b, body, end, stanceOffset); ok {
 			stance[entity] = s
+		}
+		if h, sc := animBlob(r.b, body, end); h >= 0 {
+			if tick := tickAt(i); tick >= 0 {
+				p := decodePosture(r.b, h, sc)
+				if key := entity; !multi || controlled(control, tick) == entity {
+					if multi {
+						key = multiBodyKey(control)
+					}
+					postures[key] = append(postures[key], postureAt{tick, p})
+				}
+				if k, ok := deathTicks[playerIndex]; ok && p.state == postureDead && !reacted[playerIndex] &&
+					applyDeathReaction(&r.Deaths[k], r.b, h, sc, tick, clock) {
+					reacted[playerIndex] = true
+				}
+			}
 		}
 		if !hasPosition {
 			// Every view change goes to the view timeline (destruction.go: who shot where), also when the
@@ -194,6 +220,7 @@ func (r *Reader) readMovement() {
 	dropOutOfOrder(tracks)
 	r.addStaticBodies(tracks, links, tickAt, clock)
 	r.trimAfterDeath(tracks)
+	attachPostures(tracks, postures, clock)
 	r.Movement = make([]PlayerMovement, 0, len(tracks))
 	for _, player := range r.Header.Players {
 		for _, track := range tracks {
@@ -218,6 +245,9 @@ func (r *Reader) readMovement() {
 	r.readRappels(tickAt, clock)
 	r.buildChargeOpenings(clock)
 	r.readMelee(tickAt, clock, owners)
+	r.readPings(clock, owners)
+	r.readDecals(clock, owners)
+	r.readReloads(clock)
 }
 
 // trimAfterDeath drops a body's position updates after its death; the body keeps updating for
@@ -745,4 +775,10 @@ var headMarker = []byte{0x02, 0x00, 0x70, 0x88, 0x98, 0x58}
 func facing(rad float64) float32 {
 	deg := math.Mod(rad*180/math.Pi+90+540, 360) - 180
 	return float32(deg)
+}
+
+// time returns the tick with its phase, timer and elapsed time.
+func (rc roundClock) time(tick int) EntityTime {
+	phase, clock, elapsed := rc.at(tick)
+	return EntityTime{Tick: tick, Phase: phase, Clock: clock, Time: elapsed}
 }

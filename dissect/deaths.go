@@ -166,6 +166,14 @@ type PlayerDeath struct {
 	// Whether the victim or the feed's killer hung on a rappel rope at the death tick (rappel.go).
 	VictimOnRappel bool `json:"victimOnRappel,omitempty"`
 	KillerOnRappel bool `json:"killerOnRappel,omitempty"`
+	// The killing hit from the dead character's animation table (posture.go, Y11S4, with movement):
+	// HitDamage the damage class (AR, SMG, LMG, DMR, pistol, shotgun, machine pistol, explosive), HitSide
+	// where it came from relative to the victim's body (front, back, left, right, blast), HitZone the body
+	// zone code and HitHead whether it is a head zone (1 or 17).
+	HitDamage string `json:"hitDamage,omitempty"`
+	HitSide   string `json:"hitSide,omitempty"`
+	HitZone   int    `json:"hitZone,omitempty"`
+	HitHead   bool   `json:"hitHead,omitempty"`
 }
 
 // teamStatusEntry is a player entry in the team status channel: [u64 player ID][u8 status][u8 flags]

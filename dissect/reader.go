@@ -59,7 +59,10 @@ type Reader struct {
 	ScoreboardRows                 []ScoreboardRow  `json:"scoreboard,omitempty"`
 	Health                         []PlayerHealth   `json:"health,omitempty"`
 	Timeline                       []TimelineEvent  `json:"timeline,omitempty"` // Y11S2+ (timeline.go)
-	ReadMovement                   bool             `json:"-"`                  // decode player tracks during Read
+	Pings                          []Ping           `json:"pings,omitempty"`
+	Decals                         []Decal          `json:"decals,omitempty"`
+	Reloads                        []Reload         `json:"reloads,omitempty"`
+	ReadMovement                   bool             `json:"-"` // decode player tracks during Read
 	banEntries                     []Ban
 	scoreboardPlayerCorpusLogged   bool
 	feedRows                       map[uint64]struct{} // feed row entities already recorded

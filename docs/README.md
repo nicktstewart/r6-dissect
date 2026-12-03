@@ -41,7 +41,7 @@ Start with the container, then the metadata, then whichever topic you need.
    shared encodings.
 2. [Header and match metadata](format/header.md): header keys, match types, game modes, map IDs, code versions, site.
 3. [Players and teams](format/players.md): player records, team roles, which entity each player controls, slot objects.
-4. [Entity records and movement](format/entities.md): spawns, state updates, aim, stance, vaults, interactions.
+4. [Entity records and movement](format/entities.md): spawns, state updates, aim, stance, posture, vaults, interactions.
 5. [Round clock and timers](format/clock.md): timer signals, phases, plants after 0:00.
 
 Topics:
@@ -51,10 +51,12 @@ Topics:
 | [Objects and ownership](format/objects.md) | assets, kinds, effect assets, hatch reinforcements, who placed an object, gas pipes |
 | [Defuser](format/defuser.md) | plant and disable attempts, completion, carrier |
 | [Kill feed, deaths and scoreboard](format/kill-feed.md) | feed rows, unnamed players, legacy feed, team status, scoreboard rows, death tick |
-| [Loadouts and weapon names](format/loadouts.md) | inventory records, ammo, weapon hashes |
+| [Loadouts and weapon names](format/loadouts.md) | inventory records, ammo, weapon hashes, reloads (HUD channel) |
 | [Health, damage and downs](format/health.md) | health component, damage, heals, armor, downs, revives |
 | [Timeline channel](format/timeline.md) | the game's log of kills, downs (with the downer), revives, plants; Team Deathmatch kills |
 | [Rappel](format/rappel.md) | rope and hook entities, who is on the rope |
+| [Pings](format/pings.md) | marker channel: yellow and smart pings, spotted enemies |
+| [Decals](format/decals.md) | decal channel: bullet holes, blood, blood trails |
 | [Events channel](format/events-channel.md) | column layout, event classes |
 | [Destruction](format/destruction.md) | materials, damage records, blasts, hole reconstruction, studs, surfaces, charge openings |
 | [Melee](format/melee.md) | animation graph, swings, hammer, targets |
@@ -75,4 +77,6 @@ Most rules were established by differential analysis of decompressed replays (`r
 and custom rounds and on several thousand tier-1 pro rounds of Y11S2 and Y11S3 (August to October 2026), then
 checked against independent signals in the same files (kill feed against scoreboard, health against deaths, and so
 on). Y11S4 notes come from local matches recorded at the start of that season. The earlier upstream format work is in
-[redraskal/r6-dissect](https://github.com/redraskal/r6-dissect).
+[redraskal/r6-dissect](https://github.com/redraskal/r6-dissect). The channel framing, the marker, decal and HUD channel layouts and the
+animation table are ported from [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT,
+including its open pull request #2) and checked here against the parser's own signals.
