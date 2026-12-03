@@ -30,6 +30,10 @@ type Header struct {
 	GMSettings             []int     `json:"gmSettings"`
 	PlaylistCategory       int       `json:"playlistCategory,omitempty"`
 	MatchID                string    `json:"matchID"`
+
+	// EndTime is the container's endtime (Unix milliseconds), read with the frame time table
+	// (frametime.go); nil when the replay has none.
+	EndTime *time.Time `json:"endTime,omitempty"`
 }
 
 type Team struct {

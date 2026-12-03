@@ -45,7 +45,7 @@ type MatchUpdate struct {
 	// Username: the scoreboard credits the player who downed the victim, the kill feed names the one
 	// who finished them (HealthDown.DownedBy). Also set on a Death row when a downed player bled out.
 	CreditedTo string `json:"creditedTo,omitempty"`
-	Weapon   string  `json:"weapon,omitempty"` // hash of the killing weapon or gadget (hex)
+	Weapon     string `json:"weapon,omitempty"` // hash of the killing weapon or gadget (hex)
 	// WeaponName names Weapon (weapons_generated.go); WeaponSlot is the killer's loadout slot holding
 	// it, empty for items outside the loadout (projectiles, explosions, melee, falls).
 	WeaponName string      `json:"weaponName,omitempty"`
@@ -53,7 +53,12 @@ type MatchUpdate struct {
 	// Whether the killer or the victim hung on a rappel rope at the kill tick (rappel.go; needs movement).
 	KillerOnRappel bool `json:"killerOnRappel,omitempty"`
 	VictimOnRappel bool `json:"victimOnRappel,omitempty"`
-	offset         int  // byte offset of the entry in the decompressed replay (0 if unknown): its order in time
+	// Seconds is the frame time table's time at Tick (Reader.TickSeconds).
+	Seconds float64 `json:"seconds,omitempty"`
+	// From is "timeline" when the row (Team Deathmatch) or its killer (a feed row without a killer name)
+	// comes from the timeline channel (timeline_fill.go).
+	From   string `json:"from,omitempty"`
+	offset int    // byte offset of the entry in the decompressed replay (0 if unknown): its order in time
 }
 
 func (r *Reader) recordKillUpdate(u MatchUpdate) {

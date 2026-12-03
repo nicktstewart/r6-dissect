@@ -58,7 +58,8 @@ type Reader struct {
 	RappelRopes                    int              `json:"rappelRopes,omitempty"` // research: rope pairs spawned (R6_RAPPEL_FRAMES=1)
 	ScoreboardRows                 []ScoreboardRow  `json:"scoreboard,omitempty"`
 	Health                         []PlayerHealth   `json:"health,omitempty"`
-	ReadMovement                   bool             `json:"-"` // decode player tracks during Read
+	Timeline                       []TimelineEvent  `json:"timeline,omitempty"` // Y11S2+ (timeline.go)
+	ReadMovement                   bool             `json:"-"`                  // decode player tracks during Read
 	banEntries                     []Ban
 	scoreboardPlayerCorpusLogged   bool
 	feedRows                       map[uint64]struct{} // feed row entities already recorded
@@ -73,6 +74,7 @@ type Reader struct {
 
 	channels       []channelSection // body framing (channels.go), computed on first use
 	channelsFramed bool
+	frames         frameTable // the container's frame time table (frametime.go)
 }
 
 // viewSample is a player's position, view and stance at a character update, also when only the view
@@ -160,6 +162,7 @@ func (r *Reader) readChunkedData(genericReader io.Reader) error {
 	if err != nil {
 		return err
 	}
+	r.applyFrameTable(temp)
 	log.Debug().Msg("decompressing data")
 	zstdMagic := []byte{0x28, 0xB5, 0x2F, 0xFD}
 	zstdReader, _ := zstd.NewReader(nil)
@@ -223,6 +226,9 @@ func (r *Reader) readNonChunkedData(genericReader io.Reader) error {
 	}
 	h, err := r.readHeader()
 	r.Header = h
+	if err == nil {
+		r.applyFrameTable(r.b)
+	}
 	return err
 }
 
@@ -307,7 +313,11 @@ func (r *Reader) Read() (err error) {
 			r.readLoadouts()
 			r.nameKillWeapons()
 			r.readHealth()
+			r.readTimeline()
+			r.applyTimeline()
 			r.creditKills()
+		} else if r.Header.CodeVersion >= Y11S1 {
+			r.readTimeline() // Y11S1 layout; not checked on replays
 		}
 		r.roundEnd()
 		if r.ReadMovement {

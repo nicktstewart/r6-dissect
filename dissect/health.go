@@ -184,8 +184,10 @@ type HealthDown struct {
 	Phase string  `json:"phase,omitempty"`
 	Clock float64 `json:"clock"`
 	// DownedBy is the player the scoreboard credits with the victim's kill (it credits the downer, the
-	// kill feed names the finisher); empty when the player was revived or survived the round.
-	DownedBy string `json:"downedBy,omitempty"`
+	// kill feed names the finisher). Downs the scoreboard does not resolve (revived, survived the round)
+	// take the timeline's downer, with DownedByFrom "timeline" (timeline_fill.go).
+	DownedBy     string `json:"downedBy,omitempty"`
+	DownedByFrom string `json:"downedByFrom,omitempty"`
 	// End: finished (killed while down), bledOut (bleed-out progress reached 1), revived, or roundEnd.
 	End        string  `json:"end"`
 	EndTick    int     `json:"endTick,omitempty"`
