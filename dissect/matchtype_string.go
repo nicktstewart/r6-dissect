@@ -12,20 +12,23 @@ func _() {
 	_ = x[Ranked-2]
 	_ = x[CustomGameLocal-3]
 	_ = x[CustomGameOnline-4]
+	_ = x[UnrankedY11S4-7]
 	_ = x[Standard-8]
 	_ = x[Unranked-9]
+	_ = x[TeamDeathmatch-13]
 	_ = x[RankedSoloDuo-22]
 }
 
 const (
 	_MatchType_name_0 = "QuickMatchRankedCustomGameLocalCustomGameOnline"
-	_MatchType_name_1 = "StandardUnranked"
-	_MatchType_name_2 = "RankedSoloDuo"
+	_MatchType_name_1 = "UnrankedY11S4StandardUnranked"
+	_MatchType_name_2 = "TeamDeathmatch"
+	_MatchType_name_3 = "RankedSoloDuo"
 )
 
 var (
 	_MatchType_index_0 = [...]uint8{0, 10, 16, 31, 47}
-	_MatchType_index_1 = [...]uint8{0, 8, 16}
+	_MatchType_index_1 = [...]uint8{0, 13, 21, 29}
 )
 
 func (i MatchType) String() string {
@@ -33,11 +36,13 @@ func (i MatchType) String() string {
 	case 1 <= i && i <= 4:
 		i -= 1
 		return _MatchType_name_0[_MatchType_index_0[i]:_MatchType_index_0[i+1]]
-	case 8 <= i && i <= 9:
-		i -= 8
+	case 7 <= i && i <= 9:
+		i -= 7
 		return _MatchType_name_1[_MatchType_index_1[i]:_MatchType_index_1[i+1]]
-	case i == 22:
+	case i == 13:
 		return _MatchType_name_2
+	case i == 22:
+		return _MatchType_name_3
 	default:
 		return "MatchType(" + strconv.FormatInt(int64(i), 10) + ")"
 	}

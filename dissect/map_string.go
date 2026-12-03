@@ -50,9 +50,21 @@ func _() {
 	_ = x[ConsulateY10-418126004176]
 	_ = x[CalypsoCasino-419965653950]
 	_ = x[OregonY11-434715462383]
+	_ = x[EmeraldPlainsY11-441842102525]
+	_ = x[CloseQuarter-376550097074]
+	_ = x[SkyscraperY10-423767322185]
+	_ = x[ThemeParkY11-430788891316]
+	_ = x[PresidentialPlaneY11-439976373310]
+	_ = x[HouseY11-446546313105]
+	_ = x[ShootingRange-446929267545]
+	_ = x[StadiumBravoY11-447442858240]
+	_ = x[StadiumAlpha-447445273533]
+	_ = x[FavelaY11-453996545976]
+	_ = x[TowerY11-454245490351]
+	_ = x[YachtY11-454336658645]
 }
 
-const _Map_name = "ClubHouseKafeDostoyevskyKanalYachtPresidentialPlaneConsulateY7BartlettUCoastlineTowerVillaFortressHerefordBaseThemeParkOregonHouseChaletStadiumBravoSkyscraperBorderFavelaBankOutbackEmeraldPlainsNighthavenLabsConsulateLairFortressY10Stadium2020ClubHouseY10ChaletY10BorderY10VillaY10BankY10KafeDostoyevskyY10LairY10NighthavenLabsY10ConsulateY10CalypsoCasinoOregonY11CoastlineY10KanalY11OutbackY11"
+const _Map_name = "ClubHouseKafeDostoyevskyKanalYachtPresidentialPlaneConsulateY7BartlettUCoastlineTowerVillaFortressHerefordBaseThemeParkOregonHouseChaletStadiumBravoSkyscraperBorderFavelaBankOutbackEmeraldPlainsCloseQuarterNighthavenLabsConsulateLairFortressY10Stadium2020ClubHouseY10ChaletY10BorderY10VillaY10BankY10KafeDostoyevskyY10LairY10NighthavenLabsY10ConsulateY10CalypsoCasinoSkyscraperY10ThemeParkY11OregonY11CoastlineY10PresidentialPlaneY11KanalY11OutbackY11EmeraldPlainsY11HouseY11ShootingRangeStadiumBravoY11StadiumAlphaFavelaY11TowerY11YachtY11"
 
 var _Map_map = map[Map]string{
 	837214085:    _Map_name[0:9],
@@ -78,25 +90,37 @@ var _Map_map = map[Map]string{
 	355496559878: _Map_name[170:174],
 	362605108559: _Map_name[174:181],
 	365284490964: _Map_name[181:194],
-	378595635123: _Map_name[194:208],
-	379218689149: _Map_name[208:217],
-	388073319671: _Map_name[217:221],
-	398899676157: _Map_name[221:232],
-	405306299908: _Map_name[232:243],
-	407193663917: _Map_name[243:255],
-	407558616688: _Map_name[255:264],
-	407987100456: _Map_name[264:273],
-	409325881472: _Map_name[273:281],
-	413779563590: _Map_name[281:288],
-	413845419788: _Map_name[288:306],
-	417890697769: _Map_name[306:313],
-	418119057546: _Map_name[313:330],
-	418126004176: _Map_name[330:342],
-	419965653950: _Map_name[342:355],
-	434715462383: _Map_name[355:364],
-	436375283234: _Map_name[364:376],
-	441408792952: _Map_name[376:384],
-	441825219764: _Map_name[384:394],
+	376550097074: _Map_name[194:206],
+	378595635123: _Map_name[206:220],
+	379218689149: _Map_name[220:229],
+	388073319671: _Map_name[229:233],
+	398899676157: _Map_name[233:244],
+	405306299908: _Map_name[244:255],
+	407193663917: _Map_name[255:267],
+	407558616688: _Map_name[267:276],
+	407987100456: _Map_name[276:285],
+	409325881472: _Map_name[285:293],
+	413779563590: _Map_name[293:300],
+	413845419788: _Map_name[300:318],
+	417890697769: _Map_name[318:325],
+	418119057546: _Map_name[325:342],
+	418126004176: _Map_name[342:354],
+	419965653950: _Map_name[354:367],
+	423767322185: _Map_name[367:380],
+	430788891316: _Map_name[380:392],
+	434715462383: _Map_name[392:401],
+	436375283234: _Map_name[401:413],
+	439976373310: _Map_name[413:433],
+	441408792952: _Map_name[433:441],
+	441825219764: _Map_name[441:451],
+	441842102525: _Map_name[451:467],
+	446546313105: _Map_name[467:475],
+	446929267545: _Map_name[475:488],
+	447442858240: _Map_name[488:503],
+	447445273533: _Map_name[503:515],
+	453996545976: _Map_name[515:524],
+	454245490351: _Map_name[524:532],
+	454336658645: _Map_name[532:540],
 }
 
 func (i Map) String() string {

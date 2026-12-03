@@ -70,6 +70,9 @@ type Reader struct {
 	heldBy      map[uint64]int       // carried entity -> holder player index (entities.go holders)
 	heldItems   map[uint64]heldItem  // the same entities with their spawn asset and kind
 	views       map[string][]viewSample
+
+	channels       []channelSection // body framing (channels.go), computed on first use
+	channelsFramed bool
 }
 
 // viewSample is a player's position, view and stance at a character update, also when only the view

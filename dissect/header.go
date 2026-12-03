@@ -81,14 +81,18 @@ const (
 	Ranked           MatchType = 2 // through Y11S3 the one ranked playlist; Y11S4~: Ranked Flex (a flex match on 2026-12-02)
 	CustomGameLocal  MatchType = 3
 	CustomGameOnline MatchType = 4
+	UnrankedY11S4    MatchType = 7  // Y11S4~: Unranked (an unranked Bomb match on Outback, 2026-12-03)
 	Standard         MatchType = 8  // Y8S3~Y10S1
-	Unranked         MatchType = 9  // Y10S2~
+	Unranked         MatchType = 9  // Y10S2~Y11S3
+	TeamDeathmatch   MatchType = 13 // Y11S4~: Team Deathmatch (one 10-minute round on Emerald Plains, 2026-12-03)
 	RankedSoloDuo    MatchType = 22 // Y11S4~: Ranked Solo/Duo (a solo/duo match on 2026-12-02); Y11S3 ranked was 2
 
-	Bomb           GameMode = 327933806
-	SecureArea     GameMode = 1983085217
-	Hostage        GameMode = 2838806006
-	QuickMatchBomb GameMode = 400168582901
+	Bomb                 GameMode = 327933806
+	SecureArea           GameMode = 1983085217
+	Hostage              GameMode = 2838806006
+	TeamDeathmatchMode   GameMode = 32905809967 // Y11S4 Team Deathmatch
+	QuickMatchBomb       GameMode = 400168582901
+	QuickMatchSecureArea GameMode = 400321940654 // Y11S4 Quick Match on Kafe, no bomb site (2026-12-03)
 
 	ClubHouse          Map = 837214085
 	KafeDostoyevsky    Map = 1378191338
@@ -132,6 +136,21 @@ const (
 	ConsulateY10       Map = 418126004176
 	CalypsoCasino      Map = 419965653950
 	OregonY11          Map = 434715462383 // Oregon in ranked since at least Y11S2 (2026-06-06) and in Y11S4; the older Oregon is 231702797556
+	EmeraldPlainsY11   Map = 441842102525 // Emerald Plains in a Y11S4 Team Deathmatch (2026-12-03); named by SorrowXXX/r6-rec-reverse#2
+
+	// World IDs listed by SorrowXXX/r6-rec-reverse#2 (format/catalogs.go) that no replay checked here has used
+	// yet. The names are theirs; the season suffixes follow the ID order of the IDs seen in replays.
+	CloseQuarter         Map = 376550097074
+	SkyscraperY10        Map = 423767322185
+	ThemeParkY11         Map = 430788891316
+	PresidentialPlaneY11 Map = 439976373310
+	HouseY11             Map = 446546313105
+	ShootingRange        Map = 446929267545
+	StadiumBravoY11      Map = 447442858240
+	StadiumAlpha         Map = 447445273533
+	FavelaY11            Map = 453996545976
+	TowerY11             Map = 454245490351
+	YachtY11             Map = 454336658645
 
 	KilledOpponents  WinCondition = "KilledOpponents"
 	SecuredArea      WinCondition = "SecuredArea" // TODO
@@ -583,6 +602,9 @@ func (r *Reader) deriveTeamRoles() {
 // not recorded). Teams swap
 // sides between rounds (halftime, overtime), never within one, so this is per round.
 func (h *Header) resolveTeamRoles() {
+	if h.MatchType == TeamDeathmatch {
+		return // either team picks attackers and defenders alike; there are no sides
+	}
 	score := 0
 	alliance := 0
 	for _, p := range h.Players {
