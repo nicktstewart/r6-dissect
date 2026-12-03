@@ -7,7 +7,8 @@ Replay parser, CLI and 2D round viewer for Rainbow Six Siege match replays (`.re
 This fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) reads far more of the replay
 than the header and kill feed: every player's position, facing, camera aim and stance on every update, exact
 deaths, health and damage, loadouts, the scoreboard, plant and disable attribution, gadgets and their owners,
-rappels, melee, and wall destruction. It is checked against 5,404 tier-1 pro rounds (August to October 2026)
+rappels, melee, wall destruction, the game's own event timeline, pings, bullet and blood decals,
+postures (lean, aim down sights) and reloads. It is checked against 5,404 tier-1 pro rounds (August to October 2026)
 and current for Y11S4 (Operation Vital Signal, December 2026).
 
 - **CLI**: `r6-dissect -m round.rec -o round.json`
@@ -31,14 +32,16 @@ r6-dissect --info Match-2026-10-03_14-42-43-44668-R01.rec             # header o
 ```
 
 `-m` reads movement and everything built on it (deaths, health, rappels, destruction, entities). Without it
-the output is the upstream r6-dissect JSON: header, players, kill feed and stats.
+the output is the upstream r6-dissect JSON (header, players, kill feed and stats) plus, from Y11S2, the game's
+`timeline` (kills, downs with the downer, revives, plants), Team Deathmatch kills from it, `seconds` on kill feed
+rows and the header's `endTime`.
 
 ## What `-m` adds
 
 | Field | Contents |
 | --- | --- |
-| `movement` | Per player: position, facing, camera aim (yaw, pitch), stance (standing, crouched, prone) on every update, the exact death tick. Skopos follows whichever shell she controls. |
-| `deaths` | Exact death tick per player, from the kill-feed row, scoreboard and team status. |
+| `movement` | Per player: position, facing, camera aim (yaw, pitch), stance (standing, crouched, prone) on every update, the exact death tick. `postures`: changes of state, gait, lean and aiming down sights (Y11S3+). Skopos follows whichever shell she controls. |
+| `deaths` | Exact death tick per player, from the kill-feed row, scoreboard and team status; `seconds` from the replay's frame time table; the killing hit's damage class, side and body zone (Y11S3+). |
 | `matchFeedback` | Kill feed read from its records: killer, victim, headshot, team kills, weapon hash and name, the loadout slot it came from, exact tick and clock. Plants and disables rebuilt from the replay. |
 | `scoreboard` | Per player: kills, deaths, assists, plants, score, totals before and after the round, score change ticks. |
 | `players[].loadout`, `players[].role` | Exact loadout (primary, secondary, gadgets, drone) with magazine and reserve; attack or defense side. |
@@ -48,6 +51,9 @@ the output is the upstream r6-dissect JSON: header, players, kill feed and stats
 | `rappels` | Every stretch on a rappel rope, its wall and floor, how it ended, time upside down; kills flag `killerOnRappel` / `victimOnRappel`. |
 | `destructionHits`, `holes`, `blasts`, `damage` | Bullet and pellet wall hits attributed to shooter and weapon; holes with their sources, size, usage class and geometric class (walkable, vaultable, head, crouch, foot); gadget blasts; damage to placed objects. |
 | `melee` | Every melee swing (knife, Aruni's and Skopós's punches, Azami's kunai) from the character's animation graph, plus Sledge's hammer impacts: tick, player, kind, view, what it hit (player, barricade, panel, gadget, wall, floor, ceiling or air, with the point), the hole it lies on and clusters of swings on one wall spot. |
+| `pings` | Yellow and smart pings with the pinger, position and lifetime; spotted enemies (Y11S2+). |
+| `decals` | Bullet holes, blood and blood trails with position, surface normal and wall, floor or ceiling (Y11S2+). |
+| `reloads` | Every reload per player and weapon, with the magazine before and after (Y11S2+). |
 
 ### Movement
 
@@ -278,7 +284,8 @@ fail offline. Tests that need replays not in the repository skip themselves.
 Built on [r6-dissect](https://github.com/redraskal/r6-dissect) by Benjamin Ryan
 ([redraskal](https://github.com/redraskal)), with work by [stnokott](https://github.com/stnokott) and other
 contributors, and reverse engineering by [draguve](https://github.com/draguve) and contributors at
-[draguve/R6-Replays](https://github.com/draguve/R6-Replays). Movement, aim, health, destruction, the format
+[draguve/R6-Replays](https://github.com/draguve/R6-Replays). The channel framing, timeline, frame time table, pings, decals,
+postures and reloads follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
 notes, the map calibration and the viewer are by Nick Stewart ([nicktstewart](https://github.com/nicktstewart)).
 Floor plans: [siegemaps](https://github.com/nicktstewart/siegemaps), based on Sternab's collection.
 
