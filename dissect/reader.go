@@ -58,6 +58,9 @@ type Reader struct {
 	RappelRopes                    int              `json:"rappelRopes,omitempty"` // research: rope pairs spawned (R6_RAPPEL_FRAMES=1)
 	ScoreboardRows                 []ScoreboardRow  `json:"scoreboard,omitempty"`
 	Health                         []PlayerHealth   `json:"health,omitempty"`
+	Pings                          []Ping           `json:"pings,omitempty"`
+	Decals                         []Decal          `json:"decals,omitempty"`
+	Reloads                        []Reload         `json:"reloads,omitempty"`
 	ReadMovement                   bool             `json:"-"` // decode player tracks during Read
 	banEntries                     []Ban
 	scoreboardPlayerCorpusLogged   bool
