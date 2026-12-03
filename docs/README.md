@@ -37,7 +37,8 @@ The parser finds most records by byte pattern rather than by walking the channel
 
 Start with the container, then the metadata, then whichever topic you need.
 
-1. [File layout and parsing](format/overview.md): magic, header encoding, compression, tick blocks, shared encodings.
+1. [File layout and parsing](format/overview.md): magic, header encoding, frame time table, compression, tick blocks,
+   shared encodings.
 2. [Header and match metadata](format/header.md): header keys, match types, game modes, map IDs, code versions, site.
 3. [Players and teams](format/players.md): player records, team roles, which entity each player controls, slot objects.
 4. [Entity records and movement](format/entities.md): spawns, state updates, aim, stance, vaults, interactions.
@@ -52,6 +53,7 @@ Topics:
 | [Kill feed, deaths and scoreboard](format/kill-feed.md) | feed rows, unnamed players, legacy feed, team status, scoreboard rows, death tick |
 | [Loadouts and weapon names](format/loadouts.md) | inventory records, ammo, weapon hashes |
 | [Health, damage and downs](format/health.md) | health component, damage, heals, armor, downs, revives |
+| [Timeline channel](format/timeline.md) | the game's log of kills, downs (with the downer), revives, plants; Team Deathmatch kills |
 | [Rappel](format/rappel.md) | rope and hook entities, who is on the rope |
 | [Events channel](format/events-channel.md) | column layout, event classes |
 | [Destruction](format/destruction.md) | materials, damage records, blasts, hole reconstruction, studs, surfaces, charge openings |

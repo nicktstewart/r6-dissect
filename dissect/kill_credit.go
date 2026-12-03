@@ -11,7 +11,8 @@ func (r *Reader) creditKills() {
 			continue
 		}
 		d := ph.Downs[len(ph.Downs)-1]
-		if (d.End == "finished" || d.End == "bledOut") && d.DownedBy != "" {
+		// A player who downed themselves (timeline) is not credited with their own death.
+		if (d.End == "finished" || d.End == "bledOut") && d.DownedBy != "" && d.DownedBy != ph.Username {
 			downer[ph.Username] = d.DownedBy
 		}
 	}

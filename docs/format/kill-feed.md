@@ -32,6 +32,9 @@ A feed row is a replicated object in the game-events channel:
 - Weapon hashes are per gun, not per operator (`516BCD48` is used by Smoke, Mute and Solis). They are the item
   hashes of the players' loadouts.
 - Team kills are rows with equal team values; keep them.
+- In Team Deathmatch the row entities are reused over the round, so first appearances find only a few kills; the
+  parser takes that mode's kills from the [timeline channel](timeline.md), which also gives the killer of a row
+  without one when there is one (on local rounds those rows were all suicides).
 - The team values are sides relative to the recording player, not team indexes: on 80 kills of 11 local Y11S4
   rounds, the killer's value was 1 for all 51 killers on the recording player's team and 2 for all 29 on the
   other team, while "team index + 1" fit only 44. Pro rounds recorded by an observer were not checked.

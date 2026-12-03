@@ -83,6 +83,9 @@ references the victim at a hit. Only lethal hits get a source:
 - a kill: the kill feed's killer, weapon and headshot;
 - a finished down: the scoreboard's credit at the death (the scoreboard credits the downer). The credit may arrive
   with the feed row up to about 10 ticks after the death, and one update can raise a kill total by 2.
+- any down: the [timeline channel](timeline.md) names the downer, also of downs that end in a revive. The parser
+  uses it where the scoreboard credit is missing (`downedByFrom: "timeline"`); where both exist they agree for
+  217 of 219 downs.
 
 Damage per hit has one dominant value per weapon (for example M4 44, MP5 27, Vector 23, TCSG12 75), with lower
 values for limbs and range falloff.
@@ -101,6 +104,5 @@ scoreboard's player object.
 ## Not decoded
 
 - The source of non-lethal hits.
-- The downer of downs that end in a revive.
 - `7BCFAD80` before Y11S2.
 - The spawn of players with only a stale snapshot.

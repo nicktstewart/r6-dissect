@@ -37,6 +37,40 @@ header.
 The whole file is one zstd stream. The decompressed data starts with the same `"dissect"` header, followed by
 the body.
 
+## Frame time table
+
+The uncompressed bytes the header reader treats as strings are a fixed structure (Dissect container versions 7
+and 8), which goes on past the header properties to a table of the exact time of every tick:
+
+```
+"dissect" 00 [u32 version 7 or 8]
+[u64 n][label]                                   "UNKNOWN"
+[u32 first frame][u32 last frame]
+[u64 count] count × ([u64 n][key][u64 n][value])  the header properties
+[u64 opaque]
+[u32 count] count × ([u32 frame][f64 seconds])    the frame time table
+[u32 count] count × 20 bytes                     an auxiliary table (empty in local rounds)
+```
+
+- In chunked files the structure is the start of the raw file; in single-stream files the start of the
+  decompressed data. The string reader's "length byte + seven zero bytes" is the low byte of each u64 length.
+- Frames are the ticks of the channel entries. On local rounds the table has one row per tick from 0 to the last
+  frame, starting at 0.0 s.
+- The property count includes keys after `teamscore1`, where the string reader stops: Y11S3+ rounds end with
+  `endtime`, Unix milliseconds (about when the round file was closed). Y11S2 rounds have no `endtime`.
+
+The seconds are real time. During the action phase, seconds + the timer's seconds left stays constant: on 132
+rounds with timeline events and feed rows to compare (Y11S2 to Y11S4), the spread was 9–143 ms (median 20 ms), and
+it drifted 70 ms over the 450 s of a Team Deathmatch round. Two custom rounds differed by 1 s between a timeline
+suicide and its feed row 4 ticks later; the difference is in the round clock's reading at the two ticks, not in the
+table.
+
+The parser keeps the table (`Reader.TickSeconds`), sets `endTime` in the header and adds `seconds` to kill feed rows,
+deaths and [timeline](timeline.md) events. The existing `time` and `clock` values still come from the round timer.
+The layout was found by Zaesho in an open pull request to
+[SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT, `rec/container.go`); code:
+`dissect/frametime.go`.
+
 ## Header
 
 ### Magic and version bytes

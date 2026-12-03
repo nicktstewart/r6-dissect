@@ -158,6 +158,7 @@ type PlayerDeath struct {
 	Tick           int     `json:"tick"`                     // see resolveDeaths
 	Phase          string  `json:"phase"`                    // prep, action or planted
 	Clock          float64 `json:"clock"`                    // seconds left on the timer (precise millisecond timer)
+	Seconds        float64 `json:"seconds,omitempty"`        // the frame time table's time at Tick (Reader.TickSeconds)
 	FeedTick       int     `json:"feedTick,omitempty"`       // the kill feed row's tick
 	ScoreboardTick int     `json:"scoreboardTick,omitempty"` // the scoreboard row's death total going up
 	StatusTick     int     `json:"statusTick,omitempty"`     // the team status showing the player dead
