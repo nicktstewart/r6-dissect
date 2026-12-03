@@ -28,7 +28,10 @@ builds between the versions seen still read. Y11S3 rounds read byte-identically 
 
 ## Y11S3
 
-- No format change was found; Y11S3 reads like Y11S2 (there is no Y11S3 code constant).
+- The decoders read Y11S3 like Y11S2 (there is no Y11S3 code constant). Two changes the parser handles without a
+  version check: the [timeline channel](timeline.md) switched from five fixed lists to tagged events (each entry is
+  tried in both layouts; the first Y11S3 build seen with tagged events is 9867974), and the container's properties
+  gained `endtime` ([Frame time table](overview.md#frame-time-table)).
 - Some players have an empty `playername` everywhere ([Kill feed](kill-feed.md#unnamed-players)).
 - Weapon balance shows in the ammo: SMG-12 magazine 32 → 22, CSRX 300 reserve 30 → 45.
 - The Villa basement was reworked (relevant to floor plans, not the format).
@@ -42,6 +45,7 @@ The parser's modern decoders start here:
 - the header's operator from `rolename`;
 - player IDs in player records from the `C845D4EE` property;
 - the camera block (aim) in character updates.
+- the [timeline channel](timeline.md) as five counted lists (kills, downs, revives, phases, defuser).
 
 Y11S2_1 (code 9734089) used a new dissect-ID marker in player records, `8C 61 1A 75 23`. Later Y11S2 builds and Y11S3
 use the old `33 D8 3D 4F 23` again; the parser accepts both from Y11S2_1 on.

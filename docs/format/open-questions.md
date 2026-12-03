@@ -5,6 +5,13 @@ with the context.
 
 ## Container
 
+- The 20-byte rows of the auxiliary table after the frame time table, and the `u64` before the table
+  ([Frame time table](overview.md#frame-time-table)).
+- In the [timeline](timeline.md): the seat's `image` and `side`, the `source` fields, defuser action 7, and why
+  disables have no event.
+- Team Deathmatch (respawns): kills come from the timeline, but deaths (`deaths`), health and movement tracks still
+  assume one life per player.
+
 - The version bytes between the `"dissect"` magic and the header properties ([File layout](overview.md#magic-and-version-bytes)).
 - The bytes between zstd frames in chunked files.
 - The small channels (about 350 blocks, 58 KB per round).
@@ -37,7 +44,9 @@ with the context.
 ## Health and damage
 
 - The source of non-lethal hits: no property or event names the attacker ([Health](health.md#who-dealt-the-damage)).
-- The downer of downs that end in a revive.
+- ~~The downer of downs that end in a revive~~: the [timeline channel](timeline.md) names it.
+- Health reports a downed state for 2–9 ticks right before some deaths that the timeline records as plain kills;
+  the parser still lists them as downs ([Timeline](timeline.md#validation)).
 - `7BCFAD80` before Y11S2.
 
 ## Destruction
