@@ -25,27 +25,46 @@
   <section class="stage">
     <div id="floors" class="floors"></div>
     <canvas id="map"></canvas>
+    <div id="tip" class="tip" hidden></div>
+    <div id="legend" class="legend" hidden></div>
     <div id="drop" class="drop">
       <p><strong>Drop a match folder, or a .rec or .json, here</strong></p>
       <p>Replays are parsed in your browser. Nothing is uploaded.</p>
     </div>
   </section>
   <aside class="side">
+    <section id="roundInfo" class="round-info" hidden></section>
     <h2>Players</h2>
     <ol id="players" class="players"></ol>
-    <h2>Kill feed</h2>
+    <section id="card" class="card" hidden></section>
+    <h2>Events</h2>
+    <div class="feed-filter" id="feedFilter">
+      <label><input type="checkbox" data-kind="kill" checked> Kills</label>
+      <label><input type="checkbox" data-kind="down" checked> Downs</label>
+      <label><input type="checkbox" data-kind="revive" checked> Revives</label>
+      <label><input type="checkbox" data-kind="defuser" checked> Defuser</label>
+    </div>
     <ol id="feed" class="feed"></ol>
-    <h2>Options</h2>
-    <label><input id="trails" type="checkbox" checked> Trails (5 s)</label>
-    <label><input id="aim" type="checkbox" checked> Aim lines</label>
-    <label><input id="names" type="checkbox" checked> Names</label>
-    <label><input id="others" type="checkbox" checked> Players on other floors (faded)</label>
+    <h2>Map layers</h2>
+    <div class="layers">
+      <label><input id="trails" type="checkbox" checked> Trails (5 s)</label>
+      <label><input id="aim" type="checkbox" checked> Aim lines</label>
+      <label><input id="names" type="checkbox" checked> Names</label>
+      <label><input id="others" type="checkbox" checked> Other floors (faded)</label>
+      <label><input id="killLines" type="checkbox" checked> Kill lines</label>
+      <label><input id="pings" type="checkbox" checked> Pings</label>
+      <label><input id="gadgets" type="checkbox" checked> Gadgets and drones</label>
+      <label><input id="fortify" type="checkbox"> Reinforcements and barricades</label>
+      <label><input id="bullets" type="checkbox"> Bullet holes</label>
+      <label><input id="blood" type="checkbox" checked> Blood</label>
+    </div>
+    <p class="hint">Space play · ← → 1 s · , . 0.1 s · [ ] round · 1–9 floor · click a player to follow · double-click to fit</p>
   </aside>
 </main>
 <footer class="timeline">
   <button id="play" class="btn" title="Play / pause (space)">Play</button>
   <select id="speed" title="Speed">
-    <option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option><option value="16">16×</option>
+    <option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4" selected>4×</option><option value="8">8×</option><option value="16">16×</option>
   </select>
   <span id="clock" class="clock">–</span>
   <div class="track">

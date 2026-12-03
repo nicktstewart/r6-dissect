@@ -12,7 +12,21 @@ const CALIBRATION_URLS = [
   "https://raw.githubusercontent.com/nicktstewart/r6-dissect/main/maps/calibration.json",
 ];
 const TEAM_COLORS = { Attack: "#e8742c", Defense: "#2f8fe0" };
+const NEUTRAL = "#8a93a0";
 const TRAIL_SECONDS = 5;
+const KILL_LINE_SECONDS = 4;
+const PING_SECONDS = 6;
+const GAITS = ["idle", "slow", "walk", "run", "sprint", "airborne"];
+const STATE_LABELS = {
+  phone: "on drone/cam", downed: "downed", dead: "dead", rappel: "rappel", vault: "vaulting",
+  ladder: "ladder", interact: "interacting", revive: "reviving",
+};
+const WIN_LABELS = {
+  KilledOpponents: "eliminated the other team", Time: "ran out the clock", DefusedBomb: "the defuser went off",
+  DisabledDefuser: "disabled the defuser",
+};
+const LAYER_IDS = ["trails", "aim", "names", "others", "killLines", "pings", "gadgets", "fortify", "bullets", "blood"];
+const FORTIFY_TYPES = new Set(["reinforcement", "barricade", "hatch cover", "hatch reinforcement"]);
 const imageCache = new Map();
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +36,10 @@ const ctx = canvas.getContext("2d");
 const state = {
   calibration: null,
   round: null, // the export
-  players: [], // {name, team, color, op, samples, deathTime}
+  players: [], // see buildPlayers
+  byName: new Map(),
+  events: [], // feed events {kind, t, actor, target, ...}
+  pings: [], decals: [], gadgets: [],
   floors: [], // calibration floors for the round's map, each with a loaded image
   floor: 0,
   follow: null, // username the floor follows
@@ -31,6 +48,8 @@ const state = {
   tMax: 1,
   playing: false,
   view: { scale: 1, x: 0, y: 0 },
+  hits: [], // hover targets of the last draw, in image units
+  hover: null, // mouse position on the canvas (CSS px)
 };
 
 // ---------- loading ----------
@@ -141,9 +160,9 @@ function loadRound(r, token) {
 function cleanName(s) { return (s || "").replace(/​/g, "").trim(); }
 
 function summarize(round) {
-  const teams = (round.teams || []).map((t) => ({ name: cleanName(t.name), score: t.score, won: t.won, role: t.role }));
+  const teams = (round.teams || []).map((t) => ({ name: cleanName(t.name), score: t.score, won: t.won, role: t.role, how: t.winCondition }));
   const winner = teams.find((t) => t.won);
-  return { site: cleanName(round.site), teams, winnerRole: winner ? winner.role : null };
+  return { site: cleanName(round.site), teams, winnerRole: winner ? winner.role : null, how: winner ? winner.how : null };
 }
 
 async function selectRound(i) {
@@ -200,7 +219,8 @@ function renderRounds() {
     b.children[0].textContent = r.label;
     b.children[1].textContent = score;
     if (s && s.winnerRole) b.style.setProperty("--win", TEAM_COLORS[s.winnerRole] || "transparent");
-    b.title = s ? `${r.label}: ${s.site}${s.winnerRole ? ` · ${s.winnerRole} won` : ""}` : r.status === "error" ? r.error : `${r.label}: parsing`;
+    b.title = s ? `${r.label}: ${s.site}${s.winnerRole ? ` · ${s.winnerRole} won` : ""}${s.how && WIN_LABELS[s.how] ? ` (${WIN_LABELS[s.how]})` : ""}`
+      : r.status === "error" ? r.error : `${r.label}: parsing`;
     b.onclick = () => selectRound(i);
     list.appendChild(b);
   });
@@ -237,9 +257,11 @@ function teamRole(round, teamIndex) {
 }
 
 function buildTickClock(round) {
-  // tick -> round time (seconds; negative in prep), from every movement sample.
+  // tick -> round time (seconds; negative in prep), from every movement sample and timed record.
   const pairs = new Map();
   for (const m of round.movement || []) for (const s of m.samples) pairs.set(s.tick, s.time);
+  // records with both a tick and a round time cover what the tracks do not (Team Deathmatch after first deaths)
+  for (const list of [round.timeline, round.pings, round.decals]) for (const e of list || []) if (e.tick > 0 && Number.isFinite(e.time) && !pairs.has(e.tick)) pairs.set(e.tick, e.time);
   const ticks = [...pairs.keys()].sort((a, b) => a - b);
   return (tick) => {
     if (!ticks.length) return 0;
@@ -252,6 +274,103 @@ function buildTickClock(round) {
   };
 }
 
+// stepAt returns the last element of arr (sorted by .t) with t <= time, or null.
+function stepAt(arr, time) {
+  if (!arr || !arr.length || arr[0].t > time) return null;
+  let lo = 0, hi = arr.length - 1;
+  if (arr[hi].t <= time) return arr[hi];
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (arr[mid].t <= time) lo = mid; else hi = mid; }
+  return arr[lo];
+}
+
+const typeName = (u) => (u.type && (u.type.name || u.type)) || "";
+
+function buildPlayers(round, tickTime) {
+  const headerPlayers = round.players || [];
+  const deaths = new Map((round.deaths || []).map((d) => [d.username, d]));
+  const health = new Map((round.health || []).map((h) => [h.username, h]));
+  const board = new Map((round.scoreboard || []).map((s) => [s.username, s]));
+  const players = round.movement.map((m) => {
+    const hp = headerPlayers.find((p) => p.username === m.username) || {};
+    const team = hp.role || teamRole(round, m.teamIndex);
+    const samples = m.samples.slice().sort((a, b) => a.time - b.time);
+    const h = health.get(m.username);
+    const d = deaths.get(m.username);
+    return {
+      name: m.username || "(no name)",
+      team,
+      color: TEAM_COLORS[team] || NEUTRAL,
+      op: hp.operator ? hp.operator.name : "",
+      loadout: hp.loadout || null,
+      samples,
+      death: d || null,
+      deathTime: d ? tickTime(d.tick) : null,
+      maxHP: h ? h.max : 0,
+      health: h ? (h.timeline || []).map((x) => ({ t: tickTime(x.tick), hp: x.health, max: x.max, state: x.state })).sort((a, b) => a.t - b.t) : [],
+      damage: h ? (h.events || []).filter((e) => e.type === "damage").map((e) => ({ t: tickTime(e.tick), amount: e.amount, source: e.source, weapon: e.weaponName, headshot: e.headshot })) : [],
+      postures: (m.postures || []).map((p) => ({ t: p.time, state: p.state || "", gait: p.gait || 0, lean: p.lean || 0, ads: !!p.ads })).sort((a, b) => a.t - b.t),
+      reloads: (round.reloads || []).filter((r) => r.username === m.username)
+        .map((r) => ({ t0: r.start.time, t1: r.end ? r.end.time : Infinity, weapon: r.weaponName || r.slot, refilled: r.refilled })),
+      board: board.get(m.username) || null,
+    };
+  });
+  players.sort((a, b) => (a.team === b.team ? a.name.localeCompare(b.name) : a.team === "Attack" ? -1 : 1));
+  return players;
+}
+
+// buildEvents collects the round's feed: kills (kill feed), deaths without a kill row, downs and revives
+// (timeline), and completed plants and disables.
+function buildEvents(round, tickTime) {
+  const ev = [];
+  const killed = new Set();
+  for (const u of round.matchFeedback || []) {
+    if (typeName(u) !== "Kill") continue;
+    killed.add(u.target + "@" + u.tick);
+    ev.push({
+      kind: "kill", t: tickTime(u.tick), actor: u.username || "", target: u.target, weapon: u.weaponName || "",
+      headshot: !!u.headshot, credited: u.creditedTo || "", from: u.from || "",
+    });
+  }
+  for (const d of round.deaths || []) {
+    if (ev.some((e) => e.kind === "kill" && e.target === d.username)) continue;
+    ev.push({ kind: "kill", t: tickTime(d.tick), actor: "", target: d.username, weapon: "", headshot: !!d.hitHead });
+  }
+  for (const e of round.timeline || []) {
+    if (e.type === "down" || e.type === "revive") ev.push({ kind: e.type, t: tickTime(e.tick), actor: e.actor || "", target: e.target || "" });
+  }
+  for (const a of round.defuserActions || []) {
+    if (!a.completed) continue;
+    ev.push({ kind: "defuser", sub: a.kind, t: a.end.time, actor: a.player || "", position: a.position });
+  }
+  // the death record's hit details go on the kill
+  for (const e of ev) {
+    if (e.kind !== "kill") continue;
+    const d = (round.deaths || []).find((x) => x.username === e.target);
+    if (d) { e.hitZone = d.hitHead ? "head" : d.hitZone != null ? "body" : ""; e.hitSide = d.hitSide || ""; e.hitDamage = d.hitDamage || ""; }
+  }
+  return ev.sort((a, b) => a.t - b.t);
+}
+
+function buildGadgets(round) {
+  const out = [];
+  for (const e of round.entities || []) {
+    if (!e.type || e.type === "dropped weapon") continue;
+    const start = (e.placed || e.spawned || {}).time;
+    const endT = (e.removed || e.lastSeen || {}).time;
+    if (start == null) continue;
+    const samples = (e.samples || []).filter((s) => Number.isFinite(s.x)).map((s) => ({ t: s.time, x: s.x, y: s.y, z: s.z })).sort((a, b) => a.t - b.t);
+    const moving = samples.length > 2 && samples.some((s) => Math.hypot(s.x - samples[0].x, s.y - samples[0].y) > 0.5);
+    const pos = e.position || (samples[0] ? samples[0] : null);
+    if (!pos) continue;
+    out.push({
+      type: e.type, owner: e.owner || e.ownerGuess || "", start, end: endT == null ? Infinity : endT,
+      removed: !!e.removed, pos, samples: moving ? samples : null, fortify: FORTIFY_TYPES.has(e.type),
+      drone: /drone/i.test(e.type),
+    });
+  }
+  return out;
+}
+
 async function showRound(round, name) {
   if (!round.movement || !round.movement.length) {
     throw new Error("no movement in this export: export with r6-dissect -m round.rec");
@@ -261,27 +380,20 @@ async function showRound(round, name) {
   const cal = state.calibration.maps[mapName];
 
   const tickTime = buildTickClock(round);
-  const headerPlayers = round.players || [];
-  const deaths = new Map((round.deaths || []).map((d) => [d.username, tickTime(d.tick)]));
   state.round = round;
-  state.players = round.movement.map((m) => {
-    const hp = headerPlayers.find((p) => p.username === m.username) || {};
-    const team = hp.role || teamRole(round, m.teamIndex);
-    const samples = m.samples.slice().sort((a, b) => a.time - b.time);
-    return {
-      name: m.username || "(no name)",
-      team,
-      color: TEAM_COLORS[team] || "#888",
-      op: hp.operator ? hp.operator.name : "",
-      samples,
-      deathTime: deaths.has(m.username) ? deaths.get(m.username) : null,
-    };
-  });
-  state.players.sort((a, b) => (a.team === b.team ? a.name.localeCompare(b.name) : a.team === "Attack" ? -1 : 1));
+  state.players = buildPlayers(round, tickTime);
+  state.byName = new Map(state.players.map((p) => [p.name, p]));
+  state.events = buildEvents(round, tickTime);
+  state.pings = (round.pings || []).filter((p) => p.position && (p.kind === "yellow" || p.kind === "smart"))
+    .map((p) => ({ t: p.time, kind: p.kind, player: p.player || "", pos: p.position }));
+  state.spotted = (round.pings || []).filter((p) => p.kind === "spotted" && !p.cleared && p.target).map((p) => ({ t: p.time, target: p.target }));
+  state.decals = (round.decals || []).filter((d) => d.type === "bullet" || d.type === "blood" || d.type === "bloodTrail")
+    .map((d) => ({ t: d.time, type: d.type, pos: d.position, surface: d.surface || "" })).sort((a, b) => a.t - b.t);
+  state.gadgets = buildGadgets(round);
 
-  const all = state.players.flatMap((p) => [p.samples[0].time, p.samples[p.samples.length - 1].time]);
+  const all = state.players.filter((p) => p.samples.length).flatMap((p) => [p.samples[0].time, p.samples[p.samples.length - 1].time]);
   state.tMin = Math.min(...all);
-  state.tMax = Math.max(...all);
+  state.tMax = Math.max(...all, ...state.events.map((e) => e.t)); // Team Deathmatch kills run past the tracks
   state.t = Math.max(state.tMin, Math.min(0, state.tMax)); // start of the action phase
   state.follow = null;
 
@@ -290,24 +402,32 @@ async function showRound(round, name) {
   const base = state.calibration._about.imageBase;
   const keepGrid = !cal && sameMap && state.floors.length === 1 && state.floors[0].grid; // same grid across a match's rounds
   state.floors = cal ? cal.floors.map((f) => ({ ...f, img: imageCache.get(base + f.file) || null })) : keepGrid ? state.floors : [gridFloor(state.players)];
-  await Promise.all(state.floors.map((f) => f.img ? null : new Promise((resolve) => {
+  await Promise.all(state.floors.map((f) => f.img || f.grid ? null : new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => { f.img = img; imageCache.set(base + f.file, img); resolve(); };
     img.onerror = () => resolve();
     img.src = base + f.file;
   })));
+  // floor of every static item, once
+  for (const d of state.decals) d.floor = floorOf(d.pos.z);
+  for (const p of state.pings) p.floor = floorOf(p.pos.z);
+  for (const g of state.gadgets) g.floor = floorOf(g.pos.z);
   state.floor = busiestFloor();
 
   $("drop").classList.add("hidden");
   const slider = $("time");
   slider.min = state.tMin; slider.max = state.tMax; slider.value = state.t;
   renderFloors();
+  renderRoundInfo();
   renderPlayers();
-  renderFeed(tickTime);
+  renderFeed();
+  renderMarks();
+  renderLegend();
   if (!sameMap) fitView(); // keep the zoom between rounds of one match
   setStatus(`${name}: ${mapName}, round ${round.roundNumber != null ? round.roundNumber + 1 : "?"}, ${state.players.length} players` +
-    (cal ? "" : ` (no floor plan for ${mapName} yet: all floors on a 5 m grid)`));
+    (cal ? "" : ` (no floor plan for ${mapName} yet: all floors on a 5 m grid)`) +
+    (round.matchType && round.matchType.name === "TeamDeathmatch" ? " · Team Deathmatch: positions until each player's first death; the feed has every kill" : ""));
   draw();
 }
 
@@ -367,6 +487,34 @@ function sampleAt(p, t) {
   };
 }
 
+// statusAt is a player's health and posture at time t.
+function statusAt(p, t) {
+  const h = stepAt(p.health, t);
+  const po = stepAt(p.postures, t) || { state: "", gait: 0, lean: 0, ads: false };
+  const reload = p.reloads.find((r) => r.t0 <= t && t < r.t1) || null;
+  const dead = p.deathTime !== null && t >= p.deathTime;
+  const hp = dead ? 0 : h ? h.hp : p.maxHP;
+  const max = (h && h.max) || p.maxHP || 100;
+  const downed = !dead && ((h && h.state === "downed") || po.state === "downed");
+  return { hp, max, downed, dead, posture: po, reload };
+}
+
+function gadgetPos(g, t) {
+  if (!g.samples) return g.pos;
+  const s = g.samples;
+  if (t <= s[0].t) return s[0];
+  if (t >= s[s.length - 1].t) return s[s.length - 1];
+  let lo = 0, hi = s.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid].t <= t) lo = mid; else hi = mid; }
+  const a = s[lo], b = s[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f };
+}
+
+function colorOf(name) {
+  const p = state.byName.get(name);
+  return p ? p.color : NEUTRAL;
+}
+
 // ---------- drawing ----------
 
 function worldToImage(floor, x, y) {
@@ -409,21 +557,64 @@ function drawGrid(floor, px) {
   ctx.stroke();
 }
 
-function draw() {
-  const dpr = window.devicePixelRatio || 1;
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  if (!state.round) return;
-  const floor = state.floors[state.floor];
-  const v = state.view;
-  ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
-  if (floor.img) ctx.drawImage(floor.img, 0, 0);
-  const px = 1 / v.scale; // one screen pixel in image units
-  if (floor.grid) drawGrid(floor, px);
+function opts() {
+  const o = {};
+  for (const id of LAYER_IDS) o[id] = $(id).checked;
+  return o;
+}
 
-  const opts = { trails: $("trails").checked, aim: $("aim").checked, names: $("names").checked, others: $("others").checked };
+function hit(x, y, r, html) { state.hits.push({ x, y, r, html }); }
 
-  // plants and disables
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const nameHTML = (n) => n ? `<b style="color:${colorOf(n)}">${esc(n)}</b>` : "<i>unknown</i>";
+
+function drawDecals(floor, px, o) {
+  if (!o.bullets && !o.blood) return;
+  for (const d of state.decals) {
+    if (d.t > state.t) break;
+    if (d.floor !== state.floor) continue;
+    const isBlood = d.type !== "bullet";
+    if (isBlood ? !o.blood : !o.bullets) continue;
+    const [x, y] = worldToImage(floor, d.pos.x, d.pos.y);
+    if (isBlood) {
+      ctx.fillStyle = d.type === "bloodTrail" ? "rgba(150,20,20,.45)" : "rgba(190,25,25,.7)";
+      ctx.beginPath(); ctx.arc(x, y, (d.type === "bloodTrail" ? 2.5 : 3.5) * px, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = "rgba(40,40,40,.55)";
+      ctx.fillRect(x - px, y - px, 2 * px, 2 * px);
+    }
+  }
+}
+
+function drawGadgets(floor, px, o) {
+  if (!o.gadgets && !o.fortify) return;
+  const t = state.t;
+  for (const g of state.gadgets) {
+    if (t < g.start || t > g.end) continue;
+    if (g.fortify ? !o.fortify : !o.gadgets) continue;
+    const pos = gadgetPos(g, t);
+    if (floorOf(pos.z) !== state.floor) continue;
+    const [x, y] = worldToImage(floor, pos.x, pos.y);
+    const c = colorOf(g.owner);
+    ctx.lineWidth = 1.5 * px;
+    if (g.fortify) {
+      ctx.fillStyle = "rgba(120,130,140,.55)";
+      ctx.fillRect(x - 3 * px, y - 3 * px, 6 * px, 6 * px);
+    } else if (g.drone) {
+      ctx.strokeStyle = c; ctx.fillStyle = "rgba(0,0,0,.35)";
+      ctx.beginPath(); ctx.arc(x, y, 4 * px, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x - 2 * px, y); ctx.lineTo(x + 2 * px, y); ctx.moveTo(x, y - 2 * px); ctx.lineTo(x, y + 2 * px); ctx.stroke();
+    } else {
+      const d = 4 * px;
+      ctx.fillStyle = c; ctx.strokeStyle = "rgba(0,0,0,.6)";
+      ctx.beginPath(); ctx.moveTo(x, y - d); ctx.lineTo(x + d, y); ctx.lineTo(x, y + d); ctx.lineTo(x - d, y); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+    hit(x, y, 6 * px, `${esc(g.type)}${g.owner ? ` · ${nameHTML(g.owner)}` : ""}<br><span class="m">placed ${fmtT(g.start)}${g.end !== Infinity ? ` · ${g.removed ? "removed" : "last seen"} ${fmtT(g.end)}` : ""}</span>`);
+  }
+}
+
+function drawDefuser(floor, px) {
   for (const a of state.round.defuserActions || []) {
     if (!a.position || state.t < a.start.time) continue;
     if (floorOf(a.position.z) !== state.floor) continue;
@@ -432,24 +623,76 @@ function draw() {
     ctx.globalAlpha = a.completed ? 1 : 0.5;
     ctx.fillRect(x - 7 * px, y - 7 * px, 14 * px, 14 * px);
     ctx.globalAlpha = 1;
+    hit(x, y, 9 * px, `${a.kind === "plant" ? "Plant" : "Disable"} ${a.completed ? "completed" : "attempt"}${a.player ? ` · ${nameHTML(a.player)}` : ""}<br><span class="m">${fmtT(a.start.time)} – ${fmtT(a.end.time)}</span>`);
   }
+}
 
+function drawKillLines(floor, px) {
+  for (const e of state.events) {
+    if (e.kind !== "kill" || !e.actor) continue;
+    const age = state.t - e.t;
+    if (age < 0 || age > KILL_LINE_SECONDS) continue;
+    const k = state.byName.get(e.actor), v = state.byName.get(e.target);
+    if (!k || !v) continue;
+    const a = sampleAt(k, e.t - 0.01), b = sampleAt(v, e.t - 0.01);
+    if (!a || !b) continue;
+    if (floorOf(a.z) !== state.floor && floorOf(b.z) !== state.floor) continue;
+    const [x1, y1] = worldToImage(floor, a.x, a.y), [x2, y2] = worldToImage(floor, b.x, b.y);
+    ctx.globalAlpha = 1 - age / KILL_LINE_SECONDS;
+    ctx.strokeStyle = k.color;
+    ctx.lineWidth = 2.5 * px;
+    ctx.setLineDash([6 * px, 4 * px]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawPings(floor, px) {
+  for (const p of state.pings) {
+    const age = state.t - p.t;
+    if (age < 0 || age > PING_SECONDS || p.floor !== state.floor) continue;
+    const [x, y] = worldToImage(floor, p.pos.x, p.pos.y);
+    const fade = 1 - age / PING_SECONDS;
+    ctx.globalAlpha = 0.35 + 0.65 * fade;
+    ctx.fillStyle = "#f5c518"; ctx.strokeStyle = "rgba(0,0,0,.7)"; ctx.lineWidth = 1.2 * px;
+    // a pin: circle head and a point
+    const r = 5 * px;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x - r * 0.8, y - r * 1.6);
+    ctx.arc(x, y - r * 2, r, Math.PI * 0.8, Math.PI * 0.2);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    if (p.kind === "smart") { ctx.fillStyle = "#222"; ctx.beginPath(); ctx.arc(x, y - r * 2, r * 0.4, 0, Math.PI * 2); ctx.fill(); }
+    // ripple on placement
+    if (age < 1) {
+      ctx.strokeStyle = "#f5c518"; ctx.globalAlpha = 1 - age;
+      ctx.beginPath(); ctx.arc(x, y, (4 + age * 14) * px, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    hit(x, y - r * 2, 7 * px, `${p.kind === "smart" ? "Smart ping" : "Ping"} · ${nameHTML(p.player)}<br><span class="m">${fmtT(p.t)}</span>`);
+  }
+}
+
+function drawPlayers(floor, px, o) {
+  const t = state.t;
   for (const p of state.players) {
-    const s = sampleAt(p, state.t);
+    const s = sampleAt(p, t);
     if (!s || s.gone) continue;
     const onFloor = floorOf(s.z) === state.floor;
-    if (!onFloor && !opts.others) continue;
+    if (!onFloor && !o.others) continue;
     const alpha = onFloor ? 1 : 0.25;
+    const st = statusAt(p, t);
 
-    if (opts.trails && !s.dead) {
+    if (o.trails && !s.dead) {
       ctx.strokeStyle = p.color;
       ctx.globalAlpha = 0.5 * alpha;
       ctx.lineWidth = 2 * px;
       ctx.beginPath();
       let started = false;
       for (const q of p.samples) {
-        if (q.time < state.t - TRAIL_SECONDS) continue;
-        if (q.time > state.t) break;
+        if (q.time < t - TRAIL_SECONDS) continue;
+        if (q.time > t) break;
         if (floorOf(q.z) !== state.floor) { started = false; continue; }
         const [x, y] = worldToImage(floor, q.x, q.y);
         if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; }
@@ -468,25 +711,62 @@ function draw() {
       ctx.moveTo(x + d, y - d); ctx.lineTo(x - d, y + d);
       ctx.stroke();
     } else {
-      if (opts.aim) {
+      const po = st.posture;
+      if (o.aim && !st.downed) {
         const a = screenAngle(floor, s.aimYaw || s.yaw);
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 1.5 * px;
+        ctx.lineWidth = (po.ads ? 2.2 : 1.5) * px;
+        const len = (po.ads ? 70 : 40) * px;
+        ctx.setLineDash(po.state === "phone" ? [3 * px, 3 * px] : []);
         ctx.beginPath();
         ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(a) * 40 * px, y + Math.sin(a) * 40 * px);
+        ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
         ctx.stroke();
+        ctx.setLineDash([]);
+        if (po.lean) { // a short tick on the leaning side of the aim line
+          const side = a + (po.lean > 0 ? Math.PI / 2 : -Math.PI / 2);
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a) * 9 * px, y + Math.sin(a) * 9 * px);
+          ctx.lineTo(x + Math.cos(a) * 9 * px + Math.cos(side) * 6 * px, y + Math.sin(a) * 9 * px + Math.sin(side) * 6 * px);
+          ctx.stroke();
+        }
       }
       const r = (s.stance < -0.5 ? 4 : s.stance < 0.5 ? 5 : 6) * px; // prone, crouched, standing
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = (p.name === state.follow ? 3 : 1.5) * px;
-      ctx.strokeStyle = p.name === state.follow ? "#fff" : "rgba(0,0,0,.6)";
-      ctx.stroke();
+      if (st.downed) {
+        ctx.strokeStyle = p.color; ctx.lineWidth = 2.5 * px;
+        ctx.setLineDash([3 * px, 2 * px]);
+        ctx.beginPath(); ctx.arc(x, y, 6 * px, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = (p.name === state.follow ? 3 : 1.5) * px;
+        ctx.strokeStyle = p.name === state.follow ? "#fff" : "rgba(0,0,0,.6)";
+        ctx.stroke();
+      }
+      // health ring: the missing part shows red
+      if (!st.downed && st.max && st.hp < st.max) {
+        ctx.lineWidth = 2 * px;
+        ctx.strokeStyle = "rgba(220,40,40,.9)";
+        const f = Math.max(0, st.hp / st.max);
+        ctx.beginPath(); ctx.arc(x, y, r + 3 * px, -Math.PI / 2 + f * Math.PI * 2, Math.PI * 1.5); ctx.stroke();
+      }
+      if (st.reload) { // a white arc that fills during the reload
+        const f = st.reload.t1 === Infinity ? 0.5 : Math.min(1, (t - st.reload.t0) / (st.reload.t1 - st.reload.t0));
+        ctx.lineWidth = 1.5 * px; ctx.strokeStyle = "#fff";
+        ctx.beginPath(); ctx.arc(x, y, r + 6 * px, -Math.PI / 2, -Math.PI / 2 + f * Math.PI * 2); ctx.stroke();
+      }
     }
-    if (opts.names) {
+    // spotted marker on this player
+    const spot = state.spotted && state.spotted.find((sp) => sp.target === p.name && sp.t <= t && t < (p.deathTime ?? Infinity));
+    if (spot && !s.dead) {
+      ctx.strokeStyle = "#ff3b30"; ctx.lineWidth = 1.5 * px;
+      const d = 10 * px;
+      ctx.beginPath(); ctx.moveTo(x, y - d - 6 * px); ctx.lineTo(x - 4 * px, y - d - 12 * px); ctx.lineTo(x + 4 * px, y - d - 12 * px); ctx.closePath(); ctx.stroke();
+    }
+    if (o.names) {
       ctx.font = `${12 * px}px system-ui, sans-serif`;
       ctx.lineWidth = 3 * px;
       ctx.strokeStyle = "rgba(0,0,0,.7)";
@@ -496,9 +776,50 @@ function draw() {
       ctx.fillText(label, x + 9 * px, y - 7 * px);
     }
     ctx.globalAlpha = 1;
+    if (onFloor) hit(x, y, 8 * px, playerTip(p, st, s), p.name);
   }
+}
+
+function playerTip(p, st, s) {
+  const bits = [];
+  if (s.dead) {
+    const k = state.events.find((e) => e.kind === "kill" && e.target === p.name);
+    bits.push(k && k.actor ? `killed by ${nameHTML(k.actor)}${k.weapon ? ` · ${esc(k.weapon)}` : ""}${k.headshot ? " · headshot" : ""}` : "dead");
+  } else {
+    bits.push(`${Math.round(st.hp)} / ${st.max} HP${st.downed ? " · downed" : ""}`);
+    const po = st.posture;
+    const doing = [STATE_LABELS[po.state] || po.state, po.gait ? GAITS[po.gait] : "", po.ads ? "aiming" : "", po.lean ? "leaning" : "",
+      st.reload ? `reloading ${st.reload.weapon}` : ""].filter(Boolean);
+    if (doing.length) bits.push(esc(doing.join(" · ")));
+  }
+  return `${nameHTML(p.name)}${p.op ? ` · ${esc(p.op)}` : ""}<br><span class="m">${bits.join("<br>")}</span>`;
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  state.hits = [];
+  if (!state.round) return;
+  const floor = state.floors[state.floor];
+  const v = state.view;
+  ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
+  if (floor.img) ctx.drawImage(floor.img, 0, 0);
+  const px = 1 / v.scale; // one screen pixel in image units
+  if (floor.grid) drawGrid(floor, px);
+
+  const o = opts();
+  drawDecals(floor, px, o);
+  drawGadgets(floor, px, o);
+  drawDefuser(floor, px);
+  if (o.killLines) drawKillLines(floor, px);
+  if (o.pings) drawPings(floor, px);
+  drawPlayers(floor, px, o);
   updateClock();
   updatePlayerList();
+  updateCard();
+  updateFeedCursor();
+  updateTip();
 }
 
 function updateClock() {
@@ -506,8 +827,11 @@ function updateClock() {
   let label;
   if (t < 0) label = `Prep ${fmt(-t)}`;
   else {
-    const plant = (state.round.defuserActions || []).find((a) => a.kind === "plant" && a.completed);
-    label = plant && t >= plant.end.time ? `Planted +${fmt(t - plant.end.time)}` : `Action ${fmt(t)}`;
+    const acts = state.round.defuserActions || [];
+    const plant = acts.find((a) => a.kind === "plant" && a.completed);
+    const disable = acts.find((a) => a.kind === "disable" && a.completed);
+    label = disable && t >= disable.end.time ? `Disabled +${fmt(t - disable.end.time)}`
+      : plant && t >= plant.end.time ? `Planted +${fmt(t - plant.end.time)}` : `Action ${fmt(t)}`;
   }
   $("clock").textContent = label;
   $("time").value = t;
@@ -516,6 +840,41 @@ function updateClock() {
 function fmt(sec) {
   const s = Math.max(0, sec);
   return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+}
+
+// fmtT is a round time for lists: "P 0:12.3" in prep.
+const fmtT = (t) => (t < 0 ? `P ${fmt(-t)}` : fmt(t));
+
+// ---------- hover ----------
+
+function updateTip() {
+  const tip = $("tip");
+  if (!state.hover || !state.hits.length) { tip.hidden = true; return; }
+  const v = state.view;
+  const ix = (state.hover.x - v.x) / v.scale, iy = (state.hover.y - v.y) / v.scale;
+  let best = null, bd = Infinity;
+  for (const h of state.hits) {
+    const d = Math.hypot(h.x - ix, h.y - iy);
+    if (d <= h.r && d < bd) { best = h; bd = d; }
+  }
+  if (!best) { tip.hidden = true; canvas.style.cursor = ""; return; }
+  tip.innerHTML = best.html;
+  tip.hidden = false;
+  const stage = canvas.getBoundingClientRect();
+  const left = Math.min(state.hover.x + 14, stage.width - tip.offsetWidth - 8);
+  const top = Math.min(state.hover.y + 14, stage.height - tip.offsetHeight - 8);
+  tip.style.left = `${left}px`; tip.style.top = `${top}px`;
+}
+
+function hitAt(cx, cy) {
+  const v = state.view;
+  const ix = (cx - v.x) / v.scale, iy = (cy - v.y) / v.scale;
+  let best = null, bd = Infinity;
+  for (const h of state.hits) {
+    const d = Math.hypot(h.x - ix, h.y - iy);
+    if (d <= h.r && d < bd) { best = h; bd = d; }
+  }
+  return best;
 }
 
 // ---------- side panels ----------
@@ -540,62 +899,194 @@ function setFloor(i) {
   draw();
 }
 
+function renderRoundInfo() {
+  const r = state.round;
+  const el = $("roundInfo");
+  const teams = r.teams || [];
+  const winner = teams.find((t) => t.won);
+  const rows = [];
+  const mode = [r.gamemode && r.gamemode.name, r.matchType && r.matchType.name].filter(Boolean).join(" · ");
+  rows.push(`<div class="ri-head">${esc(r.map ? r.map.name : "")}${r.roundNumber != null ? ` · round ${r.roundNumber + 1}` : ""}</div>`);
+  if (mode) rows.push(`<div class="m">${esc(mode)}</div>`);
+  if (r.site) rows.push(`<div><span class="m">Site</span> ${esc(cleanName(r.site))}</div>`);
+  if (teams.length === 2) {
+    rows.push(`<div class="ri-score">${teams.map((t) => `<span style="color:${TEAM_COLORS[t.role] || NEUTRAL}">${esc(cleanName(t.name))} ${t.score}</span>`).join(" – ")}</div>`);
+  }
+  if (winner) {
+    rows.push(`<div><b style="color:${TEAM_COLORS[winner.role] || NEUTRAL}">${esc(winner.role || cleanName(winner.name))}</b> won${winner.winCondition ? `: ${esc(WIN_LABELS[winner.winCondition] || winner.winCondition)}` : ""}</div>`);
+  }
+  const bans = r.bans || [];
+  if (bans.length) {
+    rows.push(`<div class="bans"><span class="m">Bans</span> ${bans.map((b) => `<span class="ban" style="border-color:${TEAM_COLORS[b.role] || NEUTRAL}">${esc(b.operator ? b.operator.name : "?")}</span>`).join("")}</div>`);
+  }
+  el.innerHTML = rows.join("");
+  el.hidden = false;
+}
+
 function renderPlayers() {
   const el = $("players");
   el.innerHTML = "";
+  let lastTeam = null;
   for (const p of state.players) {
+    if (p.team !== lastTeam) {
+      const h = document.createElement("li");
+      h.className = "team-head";
+      h.textContent = p.team;
+      h.style.color = p.color;
+      el.appendChild(h);
+      lastTeam = p.team;
+    }
     const li = document.createElement("li");
+    li.className = "player";
     li.dataset.name = p.name;
-    li.innerHTML = `<span class="swatch" style="background:${p.color}"></span><span class="n"></span><span class="op"></span>`;
+    li.innerHTML = `<span class="swatch" style="background:${p.color}"></span>
+      <span class="pmain"><span class="prow"><span class="n"></span><span class="op"></span></span>
+      <span class="hp"><span class="hpfill"></span></span><span class="pstate"></span></span>
+      <span class="kd" title="Kills so far · deaths"></span>`;
     li.querySelector(".n").textContent = p.name;
     li.querySelector(".op").textContent = p.op;
-    li.title = "Follow this player's floor";
+    li.title = "Follow this player";
     li.onclick = () => { state.follow = state.follow === p.name ? null : p.name; followFloor(); draw(); };
     el.appendChild(li);
   }
 }
 
+function killsBy(name, t) {
+  const p = state.byName.get(name);
+  return state.events.filter((e) => e.kind === "kill" && e.actor === name && e.t <= t &&
+    (!p || !state.byName.get(e.target) || state.byName.get(e.target).team !== p.team)).length;
+}
+
 function updatePlayerList() {
-  for (const li of $("players").children) {
-    const p = state.players.find((q) => q.name === li.dataset.name);
-    li.classList.toggle("dead", p.deathTime !== null && state.t >= p.deathTime);
+  const t = state.t;
+  for (const li of $("players").querySelectorAll("li.player")) {
+    const p = state.byName.get(li.dataset.name);
+    if (!p) continue;
+    const st = statusAt(p, t);
+    li.classList.toggle("dead", st.dead);
     li.classList.toggle("selected", p.name === state.follow);
+    const fill = li.querySelector(".hpfill");
+    const f = st.max ? Math.max(0, Math.min(1, st.hp / st.max)) : 0;
+    fill.style.width = `${f * 100}%`;
+    fill.style.background = st.downed ? "#d33" : f > 0.5 ? "#4caf50" : f > 0.25 ? "#e0a020" : "#d33";
+    const po = st.posture;
+    const tags = st.dead ? ["dead"] : [st.downed ? "downed" : "", STATE_LABELS[po.state] && po.state !== "downed" ? STATE_LABELS[po.state] : "",
+      st.reload ? "reloading" : "", po.ads ? "ADS" : ""].filter(Boolean);
+    li.querySelector(".pstate").textContent = tags.join(" · ");
+    li.querySelector(".kd").textContent = `${killsBy(p.name, t)}`;
   }
 }
 
 function followFloor() {
   if (!state.follow) return;
-  const p = state.players.find((q) => q.name === state.follow);
+  const p = state.byName.get(state.follow);
   const s = p && sampleAt(p, state.t);
   if (s && !s.dead) setFloor(floorOf(s.z));
 }
 
-function renderFeed(tickTime) {
-  const feed = $("feed"), marks = $("marks");
-  feed.innerHTML = ""; marks.innerHTML = "";
+function updateCard() {
+  const el = $("card");
+  const p = state.follow && state.byName.get(state.follow);
+  if (!p) { el.hidden = true; return; }
+  const t = state.t;
+  const st = statusAt(p, t);
+  const lo = p.loadout || {};
+  const gun = (g) => g && g.name ? `${esc(g.name)}${g.loaded || g.magazine ? ` <span class="m">${g.loaded || g.magazine} / ${g.reserve ?? "?"}</span>` : ""}` : "";
+  const rows = [];
+  rows.push(`<div class="card-head"><span class="swatch" style="background:${p.color}"></span><b>${esc(p.name)}</b><span class="op">${esc(p.op)}</span></div>`);
+  rows.push(`<div>${st.dead ? "Dead" : `${Math.round(st.hp)} / ${st.max} HP${st.downed ? " · downed" : ""}`}</div>`);
+  const list = [["Primary", gun(lo.primary)], ["Secondary", gun(lo.secondary)], ["Gadget", lo.gadget ? esc(lo.gadget.name) : ""],
+    ["Gadget 2", lo.secondaryGadget ? esc(lo.secondaryGadget.name) : ""]].filter((x) => x[1]);
+  if (list.length) rows.push(`<dl>${list.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`);
+  const kills = state.events.filter((e) => e.kind === "kill" && e.actor === p.name && e.t <= t);
+  const taken = p.damage.filter((d) => d.t <= t).reduce((a, d) => a + (d.amount || 0), 0);
+  const reloads = p.reloads.filter((r) => r.t0 <= t).length;
+  rows.push(`<div class="m">${kills.length} kill${kills.length === 1 ? "" : "s"} · ${Math.round(taken)} damage taken · ${reloads} reload${reloads === 1 ? "" : "s"}</div>`);
+  if (p.board) {
+    const e = p.board.end;
+    rows.push(`<div class="m">Round end: ${e.kills} K · ${e.deaths} D · ${e.assists} A · ${e.score} score (match totals)</div>`);
+  }
+  for (const k of kills) rows.push(`<div class="ck">${fmtT(k.t)} ▸ ${nameHTML(k.target)}${k.weapon ? ` · ${esc(k.weapon)}` : ""}${k.headshot ? " · HS" : ""}</div>`);
+  if (p.death && st.dead) {
+    const k = state.events.find((e) => e.kind === "kill" && e.target === p.name);
+    rows.push(`<div class="ck">Killed ${k && k.actor ? `by ${nameHTML(k.actor)}` : ""}${k && k.weapon ? ` · ${esc(k.weapon)}` : ""}${p.death.hitSide ? ` · hit from the ${esc(p.death.hitSide)}` : ""}</div>`);
+  }
+  el.innerHTML = rows.join("");
+  el.hidden = false;
+}
+
+function eventHTML(e) {
+  switch (e.kind) {
+    case "kill": {
+      if (!e.actor) return `${nameHTML(e.target)} died`;
+      const tk = state.byName.get(e.actor) && state.byName.get(e.target) && state.byName.get(e.actor).team === state.byName.get(e.target).team;
+      const self = e.actor === e.target;
+      return `${nameHTML(e.actor)} <span class="ico">${self ? "☠" : "▸"}</span> ${self ? "" : nameHTML(e.target)}` +
+        `${e.weapon ? ` <span class="m">${esc(e.weapon)}</span>` : ""}${e.headshot ? ' <span class="tag hs">HS</span>' : ""}` +
+        `${tk && !self ? ' <span class="tag tk">TK</span>' : ""}${e.credited ? ` <span class="m">(credit ${esc(e.credited)})</span>` : ""}`;
+    }
+    case "down": return e.actor === e.target || !e.actor ? `${nameHTML(e.target)} <span class="m">went down${e.actor ? " (self)" : ""}</span>`
+      : `${nameHTML(e.actor)} <span class="ico">↓</span> ${nameHTML(e.target)} <span class="m">downed</span>`;
+    case "revive": return `${nameHTML(e.actor)} <span class="ico">✚</span> ${nameHTML(e.target)} <span class="m">revived</span>`;
+    case "defuser": return `${e.actor ? nameHTML(e.actor) + " " : ""}<span class="tag ${e.sub === "plant" ? "pl" : "df"}">${e.sub === "plant" ? "planted" : "disabled"}</span>`;
+  }
+  return "";
+}
+
+function feedKinds() {
+  const k = new Set();
+  for (const c of $("feedFilter").querySelectorAll("input")) if (c.checked) k.add(c.dataset.kind);
+  return k;
+}
+
+function renderFeed() {
+  const feed = $("feed");
+  feed.innerHTML = "";
+  const kinds = feedKinds();
+  const rows = state.events.filter((e) => kinds.has(e.kind));
+  for (const e of rows) {
+    const li = document.createElement("li");
+    li.className = `ev ev-${e.kind}`;
+    li.dataset.t = e.t;
+    li.innerHTML = `<span class="t">${fmtT(e.t)}</span><span class="et">${eventHTML(e)}</span>`;
+    li.onclick = () => seek(e.t - 2);
+    feed.appendChild(li);
+  }
+  if (!rows.length) feed.innerHTML = "<li class='m'>No events recorded.</li>";
+}
+
+function updateFeedCursor() {
+  for (const li of $("feed").children) {
+    if (li.dataset.t === undefined) continue;
+    li.classList.toggle("future", Number(li.dataset.t) > state.t);
+  }
+}
+
+function renderMarks() {
+  const marks = $("marks");
+  marks.innerHTML = "";
   const span = state.tMax - state.tMin || 1;
-  const mark = (t, cls) => {
+  const mark = (t, cls, title) => {
     const m = document.createElement("span");
-    if (cls) m.className = cls;
-    m.style.left = `${((t - state.tMin) / span) * 100}%`;
+    m.className = cls;
+    m.style.left = `${Math.max(0, Math.min(100, ((t - state.tMin) / span) * 100))}%`;
+    if (title) m.title = title;
     marks.appendChild(m);
   };
-  const kills = (state.round.matchFeedback || []).filter((u) => u.type && u.type.name === "Kill");
-  const rows = (state.round.deaths || []).map((d) => {
-    const k = kills.find((u) => u.target === d.username);
-    return { t: tickTime(d.tick), text: k ? `${k.username} ▸ ${d.username}${k.headshot ? " (HS)" : ""}` : `${d.username} died` };
-  }).sort((a, b) => a.t - b.t);
-  for (const r of rows) {
-    const li = document.createElement("li");
-    li.innerHTML = `<span class="t"></span><span></span>`;
-    li.children[0].textContent = r.t < 0 ? `P ${fmt(-r.t)}` : fmt(r.t);
-    li.children[1].textContent = r.text;
-    li.onclick = () => seek(r.t - 2);
-    feed.appendChild(li);
-    mark(r.t);
+  // action start
+  if (state.tMin < 0 && state.tMax > 0) mark(0, "start", "Action phase");
+  for (const e of state.events) {
+    const tc = e.kind === "kill" && e.actor ? `kill ${state.byName.get(e.actor) ? state.byName.get(e.actor).team.toLowerCase() : ""}` : e.kind === "defuser" ? e.sub : e.kind;
+    mark(e.t, tc, e.kind === "kill" ? `${e.actor || "?"} ▸ ${e.target}` : e.kind);
   }
-  for (const a of state.round.defuserActions || []) if (a.kind === "plant" && a.completed) mark(a.end.time, "plant");
-  if (!rows.length) feed.innerHTML = "<li>No kills recorded.</li>";
+}
+
+function renderLegend() {
+  const el = $("legend");
+  el.innerHTML = `<span><i class="lg dot"></i>player (size: stance)</span><span><i class="lg ring"></i>downed</span>` +
+    `<span><i class="lg pin"></i>ping</span><span><i class="lg dia"></i>gadget</span><span><i class="lg drone"></i>drone</span>` +
+    `<span><i class="lg kl"></i>kill</span>`;
+  el.hidden = false;
 }
 
 // ---------- interaction ----------
@@ -624,19 +1115,34 @@ function togglePlay(on = !state.playing) {
   $("play").textContent = on ? "Pause" : "Play";
 }
 
+// layer choices persist between visits
+const LAYER_KEY = "r6dissect.viewer.layers";
+try {
+  const saved = JSON.parse(localStorage.getItem(LAYER_KEY) || "{}");
+  for (const id of LAYER_IDS) if (typeof saved[id] === "boolean") $(id).checked = saved[id];
+} catch (_) { /* ignore */ }
+function saveLayers() {
+  try { localStorage.setItem(LAYER_KEY, JSON.stringify(opts())); } catch (_) { /* ignore */ }
+}
+
 for (const id of ["file", "folder"]) {
   $(id).addEventListener("change", (e) => { if (e.target.files.length) openFiles(e.target.files); e.target.value = ""; });
 }
 $("play").addEventListener("click", () => togglePlay());
 $("time").addEventListener("input", (e) => seek(Number(e.target.value)));
-for (const id of ["trails", "aim", "names", "others"]) $(id).addEventListener("change", draw);
+for (const id of LAYER_IDS) $(id).addEventListener("change", () => { saveLayers(); draw(); });
+for (const c of $("feedFilter").querySelectorAll("input")) c.addEventListener("change", () => { if (state.round) { renderFeed(); updateFeedCursor(); } });
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT" && e.target.type !== "range" && e.target.type !== "checkbox") return;
+  if (e.target.tagName === "SELECT") return;
   if (e.code === "Space") { e.preventDefault(); togglePlay(); }
-  if (e.code === "ArrowRight") seek(state.t + 1);
-  if (e.code === "ArrowLeft") seek(state.t - 1);
+  if (e.code === "ArrowRight") { e.preventDefault(); seek(state.t + 1); }
+  if (e.code === "ArrowLeft") { e.preventDefault(); seek(state.t - 1); }
+  if (e.code === "Period") seek(state.t + 0.1);
+  if (e.code === "Comma") seek(state.t - 0.1);
   if (e.code === "BracketRight" || e.code === "PageDown") selectRound(match.current + 1);
   if (e.code === "BracketLeft" || e.code === "PageUp") selectRound(match.current - 1);
+  if (e.code === "Escape") { state.follow = null; draw(); }
   if (/^Digit[1-9]$/.test(e.code)) { const i = Number(e.code.slice(5)) - 1; if (i < state.floors.length) { state.follow = null; setFloor(i); } }
 });
 
@@ -651,17 +1157,28 @@ stage.addEventListener("drop", (e) => {
 
 let drag = null;
 canvas.addEventListener("pointerdown", (e) => {
-  drag = { x: e.clientX, y: e.clientY, vx: state.view.x, vy: state.view.y };
+  drag = { x: e.clientX, y: e.clientY, vx: state.view.x, vy: state.view.y, moved: false };
   canvas.setPointerCapture(e.pointerId);
-  canvas.classList.add("dragging");
 });
 canvas.addEventListener("pointermove", (e) => {
-  if (!drag) return;
+  const r = canvas.getBoundingClientRect();
+  state.hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+  if (!drag) { updateTip(); return; }
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) { drag.moved = true; canvas.classList.add("dragging"); }
   state.view.x = drag.vx + e.clientX - drag.x;
   state.view.y = drag.vy + e.clientY - drag.y;
   draw();
 });
-canvas.addEventListener("pointerup", () => { drag = null; canvas.classList.remove("dragging"); });
+canvas.addEventListener("pointerup", (e) => {
+  if (drag && !drag.moved) { // a click: follow the player under the pointer
+    const r = canvas.getBoundingClientRect();
+    const h = hitAt(e.clientX - r.left, e.clientY - r.top);
+    const name = h && h.html && state.players.find((p) => h.html.startsWith(nameHTML(p.name)));
+    if (name) { state.follow = state.follow === name.name ? null : name.name; draw(); }
+  }
+  drag = null; canvas.classList.remove("dragging");
+});
+canvas.addEventListener("pointerleave", () => { state.hover = null; $("tip").hidden = true; });
 canvas.addEventListener("wheel", (e) => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect();

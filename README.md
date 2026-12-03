@@ -105,10 +105,17 @@ or by dropping it on the map. The first round opens as soon as it is parsed (a f
 parse in the background in Web Workers, and a round strip shows each round's score and winning side. `[`
 and `]` (or Page Up and Page Down) step between rounds, keeping the zoom.
 
-It draws each player with team colour, aim line, stance (dot size), name and operator, with 5-second
-trails, deaths, and plant and disable spots. Space plays and pauses, arrow keys step one second, 1 to 9
-switch floors, the wheel zooms and dragging pans. Click a player to follow their floor, or a kill-feed row
-to jump to it. Without the WebAssembly build it still opens JSON exports from the CLI. `?round=<url>`
+It draws each player with team colour, aim line (longer while aiming down sights, with a tick on the leaning
+side), stance (dot size), health ring, reload arc, downed and dead markers, name and operator, with 5-second
+trails. Map layers add kill lines from killer to victim, pings, gadgets and moving drones with their owners,
+plant and disable spots, blood, and optionally bullet holes and reinforcements; hover any of them for details.
+The side panel shows the round (mode, site, winner and how they won, bans), each player's health, state and
+kills so far, a card for the followed player (loadout, damage taken, reloads, kills, how they died) and an
+event feed of kills (weapon, headshot, team kill), downs, revives and defuser completions, also marked on the
+timeline. Space plays and pauses, arrow keys step one second, `,` and `.` a tenth, 1 to 9 switch floors, the
+wheel zooms and dragging pans. Click a player (in the list or on the map) to follow their floor, or an event
+to jump to it. Team Deathmatch rounds list every kill, but positions stop at each player's first death.
+Without the WebAssembly build it still opens JSON exports from the CLI. `?round=<url>`
 opens a hosted export. The [Pages workflow](.github/workflows/pages.yaml) publishes the viewer with the
 WebAssembly build.
 
