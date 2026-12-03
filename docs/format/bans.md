@@ -48,5 +48,10 @@ From 499 pro games:
   block. A rehosted game's new folder keeps the set but reorders the list.
 - Rounds without bans are rare (2 of 5,404).
 
+Y11S4 ranked (flex and solo/duo) and unranked matches ban differently from pro play: one ban per team before each
+of a half's first three rounds, so the list holds 2, 4 and 6 entries in rounds 1 to 3, starts again at 2 after the
+side swap, and stays at 6 in overtime. Seen in all 14 such matches recorded locally (2026-12-02 and 12-03). Quick
+Match and Team Deathmatch have no bans.
+
 Validated against Ubisoft's official match data on 465 games: all 5,280 official bans found with the same banning
 team, none extra, and 5,276 first listed in the round Ubisoft gives.

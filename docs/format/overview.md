@@ -85,6 +85,41 @@ round (73 MB decompressed):
 
 The events channel starts after the last entity state update (the last `60 73 85 FE` record).
 
+### Channels
+
+The body can also be read front to back, without the block heuristics below. This framing was found by
+[SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (H-300); the multi-block form and the
+64-bit fields are from its [PR #2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2). Code:
+`dissect/channels.go` (`r.channel(hash)`).
+
+```
+prelude: x blocks [u32 len][u32 0][len bytes]           (opening state of each channel)
+block:   [u32 first tick][u32 last tick][u64 channel count], then that many channels
+channel: [u32 hash][u64 key][u8 flag][u64 entry count], then the entries
+entry:   [u32 tick][u64 len][len bytes]
+```
+
+Each channel is named by the CRC32 of `"<Name>Channel"`:
+
+| Hash | Name | This page's term |
+| --- | --- | --- |
+| `E3C4A520` | EntityChannel | entities |
+| `0BDD8FA9` | HUDChannel | game events |
+| `35C4A4AC` | ControllerChannel | team status, player lists |
+| `3D6AEEF5` | FXChannel | events |
+| `D354FE63` | SoundChannel | properties |
+| `832DE4EE` | TimelineChannel | small channels |
+| `6F97875F` | DecalChannel | small channels |
+| `C1C2B926` | MarkerChannel | small channels |
+| `1C78F6E3` | WorldChannel | small channels |
+| `67425EBE` | DeferredChannel | small channels |
+| `F43A4E01` | CameraEffectChannel | small channels |
+
+Most rounds have one block. A 10-minute Team Deathmatch round has several, so a channel appears once per block;
+there the channel flag is 1, elsewhere 0. Empty channels are left out. Frames 140 of 141 local rounds (Y11S2 to
+Y11S4); the exception is a 79 KB Y11S3 round, probably cut short. Most decoders still find their records by
+pattern; newer ones read a channel's entries.
+
 ### Ticks
 
 - Ticks are not a fixed rate. Between round timer markers they usually advance about 215–255 per second, and

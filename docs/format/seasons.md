@@ -5,8 +5,9 @@ What changes between game versions, as far as the parser knows. Versions are com
 
 ## Y11S3 → Y11S4 (December 2026)
 
-First Y11S4 build seen: code 10050079 (`Y11S4_Alpha05`). Last Y11S3 build seen: 10048442. Based on local ranked,
-flex, solo/duo and custom games recorded on 2026-12-02; pro rounds of Y11S4 have not been checked yet.
+First Y11S4 build seen: code 10050079 (`Y11S4_Alpha05`). Last Y11S3 build seen: 10048442. Based on 100 local
+rounds from 22 matches recorded on 2026-12-02 and 12-03 (ranked flex, solo/duo, unranked, Quick Match, Team
+Deathmatch and custom games); pro rounds of Y11S4 have not been checked yet.
 
 | Area | Through Y11S3 | Y11S4 | Page |
 | --- | --- | --- | --- |
@@ -15,7 +16,10 @@ flex, solo/duo and custom games recorded on 2026-12-02; pro rounds of Y11S4 have
 | Slot record naming the player | `23 [slot] EE D4 45 C8 08 [u64 player ID]` | `1B [slot] 4C 50 91 CE [12 bytes] 22 EE D4 45 C8 08 [u64 player ID]`, sometimes with other 16-byte properties before `CE91504C` | [Players](players.md#slot-objects-in-the-game-events-channel) |
 | Match type 2 | Ranked (the one ranked playlist) | Ranked Flex | [Header](header.md#match-types) |
 | Match type 22 | not seen | Ranked Solo/Duo | [Header](header.md#match-types) |
-| Maps | | new IDs `KanalY11` 441408792952, `OutbackY11` 441825219764; `OregonY11` 434715462383 (already in Y11S2 ranked) | [Header](header.md#map-ids) |
+| Match types 7 and 13 | 9 was Unranked | 7 Unranked, 13 Team Deathmatch; game modes Team Deathmatch and Quick Match Secure Area | [Header](header.md#match-types) |
+| Maps | | new IDs `KanalY11` 441408792952, `OutbackY11` 441825219764, `EmeraldPlainsY11` 441842102525; `OregonY11` 434715462383 (already in Y11S2 ranked) | [Header](header.md#map-ids) |
+| Ranked bans | (pro play) 4, then 6 from round 4 | 2, 4, 6 in a half's first three rounds | [Bans](bans.md#how-the-list-behaves) |
+| Channel framing | one block | Team Deathmatch rounds hold several blocks; channel flag 1 | [File layout](overview.md) |
 | Doc | Stim Pistol | E-HEAL Monitor (`6A7F5AD68A`); Healing Patch objects (asset `D76AE941`, kind 122, one per teammate at prep start); ramping heals; self-revive 0 → 100 | [Health](health.md#reading-changes), [Objects](objects.md#assets) |
 | New weapon | | MBZ-19 (`68C17C144A`, carried asset `C17C147F`, kind 102) for Jäger, Warden and Thunderbird | [Loadouts](loadouts.md#added-by-hand-y11s2y11s4) |
 | Armor | maximum and health rise in one record | can arrive in two records 8 ticks apart | [Health](health.md#reading-changes) |

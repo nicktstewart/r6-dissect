@@ -59,11 +59,14 @@ from the body's player records ([Players and teams](players.md)).
 | 2 | `Ranked` | through Y11S3 the one ranked playlist; from Y11S4, Ranked Flex |
 | 3 | `CustomGameLocal` | |
 | 4 | `CustomGameOnline` | |
+| 7 | `UnrankedY11S4` | Y11S4 onward: Unranked |
 | 8 | `Standard` | Y8S3 to Y10S1 |
-| 9 | `Unranked` | Y10S2 onward |
+| 9 | `Unranked` | Y10S2 to Y11S3 |
+| 13 | `TeamDeathmatch` | Y11S4 onward: Team Deathmatch |
 | 22 | `RankedSoloDuo` | Y11S4 onward: Ranked Solo/Duo |
 
-The Y11S4 meanings of 2 and 22 come from one flex match and one solo/duo match recorded on 2026-12-02.
+The Y11S4 meanings come from local matches of 2026-12-02 and 2026-12-03 whose playlist the player confirmed: 2
+(two flex matches), 22 (eleven solo/duo matches), 7 (one unranked Bomb match) and 13 (one Team Deathmatch).
 
 ## Game modes
 
@@ -72,7 +75,12 @@ The Y11S4 meanings of 2 and 22 come from one flex match and one solo/duo match r
 | 327933806 | `Bomb` |
 | 1983085217 | `SecureArea` |
 | 2838806006 | `Hostage` |
+| 32905809967 | `TeamDeathmatchMode` (Y11S4) |
 | 400168582901 | `QuickMatchBomb` |
+| 400321940654 | `QuickMatchSecureArea` (Y11S4) |
+
+A Team Deathmatch round is one 10-minute round (about 200 MB decompressed, in several blocks). Either team picks
+attackers and defenders alike, so the parser leaves team roles unset.
 
 ## Map IDs
 
@@ -122,7 +130,26 @@ A reworked map gets a new world ID; the parser names it with a season suffix. Cu
 | 434715462383 | `OregonY11` | in ranked since at least Y11S2, and in Y11S4 |
 | 436375283234 | `CoastlineY10` | |
 | 441408792952 | `KanalY11` | seen in a Y11S4 custom game |
-| 441825219764 | `OutbackY11` | seen in a Y11S4 custom game |
+| 441825219764 | `OutbackY11` | seen in a Y11S4 custom game and an unranked match |
+| 441842102525 | `EmeraldPlainsY11` | seen in a Y11S4 Team Deathmatch; named by r6-rec-reverse#2 |
+
+These world IDs come from the catalog in [SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2)
+(`format/catalogs.go`) and have not been seen in a replay checked here. The names are theirs; the season suffix
+follows where the ID falls among the IDs seen in replays.
+
+| ID | Name |
+| --- | --- |
+| 376550097074 | `CloseQuarter` |
+| 423767322185 | `SkyscraperY10` |
+| 430788891316 | `ThemeParkY11` |
+| 439976373310 | `PresidentialPlaneY11` |
+| 446546313105 | `HouseY11` |
+| 446929267545 | `ShootingRange` |
+| 447442858240 | `StadiumBravoY11` |
+| 447445273533 | `StadiumAlpha` |
+| 453996545976 | `FavelaY11` |
+| 454245490351 | `TowerY11` |
+| 454336658645 | `YachtY11` |
 
 An ID without a name prints as `Map(<id>)`.
 
