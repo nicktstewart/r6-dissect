@@ -291,9 +291,13 @@ func (r *Reader) roundEnd() {
 		return
 	}
 
-	// skip for now until we have a more reliable way of determining the win condition
-	// Y9S4 at least tells us who won now in the header with StartingScore
+	// From Y9S4 the header's scores name the winner. From Y11S2 the deaths are exact (resolveDeaths), so a
+	// Bomb round without a plant was won by eliminating the other team or, for defenders, by running out
+	// the clock.
 	if r.Header.CodeVersion >= Y9S4 {
+		if scoreWinner >= 0 && r.Header.CodeVersion >= Y11S2 {
+			r.Header.Teams[scoreWinner].WinCondition = r.eliminationOrTime(scoreWinner)
+		}
 		return
 	}
 
@@ -321,4 +325,37 @@ func (r *Reader) roundEnd() {
 
 	r.Header.Teams[i].Won = true
 	r.Header.Teams[i].WinCondition = Time
+}
+
+// eliminationOrTime names how the winning team won a round without a completed plant or disable:
+// KilledOpponents when every player of the other team died, Time when the defenders won with attackers
+// left alive (Bomb only; the round timer ran out). Empty when neither applies: Hostage, Secure Area won
+// on the objective, Team Deathmatch, or a round lost to an abandon (one in 100 local Y11S4 rounds).
+func (r *Reader) eliminationOrTime(winner int) WinCondition {
+	if r.Header.MatchType == TeamDeathmatch {
+		return "" // respawns: the score decides
+	}
+	loser := winner ^ 1
+	size := 0
+	for _, p := range r.Header.Players {
+		if p.TeamIndex == loser {
+			size++
+		}
+	}
+	dead := map[string]bool{}
+	for _, d := range r.Deaths {
+		if i := r.PlayerIndexByUsername(d.Username); i >= 0 && r.Header.Players[i].TeamIndex == loser {
+			dead[d.Username] = true
+		}
+	}
+	if size > 0 && len(dead) >= size {
+		return KilledOpponents
+	}
+	switch r.Header.GameMode {
+	case Bomb, QuickMatchBomb:
+		if r.Header.Teams[winner].Role == Defense {
+			return Time
+		}
+	}
+	return ""
 }

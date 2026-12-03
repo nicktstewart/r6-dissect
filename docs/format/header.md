@@ -30,6 +30,12 @@ Code: `dissect/header.go`, `dissect/version.go`, `dissect/site.go`, `dissect/ope
 The winner of a round (Y9S4+) is the team whose score rose: team 0 won when `startingteamscore0 <
 teamscore0`.
 
+How it won (`winCondition`) is not in the header. The parser derives it: `DisabledDefuser` and `DefusedBomb` from
+the [defuser](defuser.md); otherwise, from Y11S2 where deaths are exact, `KilledOpponents` when every player of the
+losing team died and `Time` when the defenders won a Bomb round with attackers alive. It stays empty for Team
+Deathmatch, objectives that are not decoded (Hostage, Secure Area captures) and rounds lost to an abandon. On 100
+local Y11S4 rounds: 66 eliminations, 15 defuser explosions, 10 time-outs, 4 disables, 4 TDM or abandon left empty.
+
 ## Player keys
 
 Each player's block starts with `playerid`:
