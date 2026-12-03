@@ -116,7 +116,7 @@ tournament rounds):
 | Team Deathmatch (one round, 153 kills) | per-player kills and deaths equal the scoreboard's change for all 10 players |
 | downs against [health](health.md) downs | 256 of 258 timeline downs match a health down within 300 ticks; the other 2 died 5 ticks after the down and have no health down |
 | health downs without a timeline down | 20 of 276: 19 are a downed state for 2–9 ticks right before the death (a kill, not a down), 1 a self-revive |
-| downer against the scoreboard's credit | 217 / 219; in the other 2 the timeline has no downer or the victim himself, and the scoreboard credits the finisher |
+| downer against the scoreboard's credit | 217 / 219; in the other 2 the timeline has no downer or the victim themselves, and the scoreboard credits the finisher |
 | revives | 20 / 20 health downs that end revived have a timeline revive at the revive tick |
 | defuser action 1 against `defuserActions` plant starts | 56 / 56, same player, within 9 ticks |
 | defuser action 2 against completed plants | 25 / 25, within 6 ticks of the plant's last progress frame |
