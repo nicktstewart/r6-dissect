@@ -314,6 +314,7 @@ func (r *Reader) readMovement() {
 	r.readEffects(owners)
 	r.readReloads(clock)
 	r.readWeapons(clock, owners)
+	r.readCuts(clock)
 	r.readActions(tracks, actionReads, clock)
 }
 

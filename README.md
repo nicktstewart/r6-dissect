@@ -319,7 +319,7 @@ Built on [r6-dissect](https://github.com/redraskal/r6-dissect) by Benjamin Ryan
 ([redraskal](https://github.com/redraskal)), with work by [stnokott](https://github.com/stnokott) and other
 contributors, and reverse engineering by [draguve](https://github.com/draguve) and contributors at
 [draguve/R6-Replays](https://github.com/draguve/R6-Replays). The channel framing, timeline, frame time table, pings, decals,
-sounds, visual effect names, postures, reloads, weapon states, shots and attachments follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
+sounds, visual effect names, postures, reloads, weapon states, shots, attachments and the game's destruction cuts (RealBlast) follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
 notes, the map calibration and the viewer are by Nick Stewart ([nicktstewart](https://github.com/nicktstewart)).
 Floor plans: [siegemaps](https://github.com/nicktstewart/siegemaps), based on Sternab's collection. The 3D view
 uses [three.js](https://threejs.org/) (MIT, [viewer/vendor/three-LICENSE](viewer/vendor/three-LICENSE)).

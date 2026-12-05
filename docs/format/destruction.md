@@ -1,12 +1,14 @@
 # Destruction
 
 The replay records where projectiles hit surfaces, where explosives and breaching tools went off, and damage on
-placed objects. It does **not** store the resulting holes: the game reapplies these events against the map's
-pre-fractured walls when it plays a replay. Holes are therefore reconstructed, and their shapes are a model.
+placed objects. It also records the game's own cuts: every place a wall, floor or object was cut, by which of the
+game's destruction inputs, and when an object fell ([Cuts](#cuts)). It does not store the cut shapes: the game
+cuts its procedural walls again when it plays a replay. `holes` and their classes below are reconstructed from
+the hits and blasts, and their shapes are a model; `cuts` are what the game did.
 
 Code: `dissect/destruction.go` (hit attribution), `dissect/holes.go` (planes, discs, damage records),
 `dissect/holeclass.go` (usage classes), `dissect/holegeom.go` (geometric classes, studs), `dissect/blasts.go`,
-`dissect/charges.go`, `dissect/gadgets.go`, `dissect/surface.go`. Event layout: [Events channel](events-channel.md).
+`dissect/charges.go`, `dissect/gadgets.go`, `dissect/surface.go`, `dissect/realblast.go` (cuts). Event layout: [Events channel](events-channel.md).
 
 ## What the replay records
 
@@ -258,3 +260,40 @@ Not in the replay, so not modelled: the knife (peek), Aruni's and Skopos's punch
 
 Known disagreement: players often cross low Hard Breach openings standing, which contradicts `crouchWalkable`. The
 stance at the crossing may lag, or the openings are bigger than the rule.
+
+## Cuts
+
+`cuts` and `cutObjects` in each round. The layout follows [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse)
+(MIT), its notes H-402 and H-441 ("RealBlast"), reimplemented in `dissect/realblast.go`.
+
+- An object's update payload starting `60 73 85 FE` holds groups of cuts. A group is either the byte `FE` (the
+  object collapsed) or a header naming the input (a u64 content ID) with a 3×3 rotation, then up to 1024 records
+  of 40 bytes: position in the object's frame, a flag, a unit direction, a type and a scale.
+- Map panels and floors are static spawns (`62 73 85 FE`): the object's position follows at +16 and its
+  rotation quaternion at +28 (+32 before Y10S4). Barricades and reinforcements use their entity transform.
+  `position` is in the replay's world frame.
+
+| Field | Meaning |
+| --- | --- |
+| `object`, `on` | the entity cut, and `map` or the placed object's type |
+| `position`, `direction` | where, and along which direction (a shot's), in the world frame |
+| `source` | the content ID (decimal) of the game's destruction input |
+| `scale` | how much of the input's size this cut used: 1 for grenades and charges, 0.1 to 1 for bullets |
+| `type`, `flag` | record fields not yet understood (`type` is a piece index for bullets, `FFFFFFFF` for grenades) |
+| `cutObjects[].collapsed` | when the whole object fell |
+
+The inputs live in the game's files, not in the replay: one resource each (type `95216C40`), holding the
+strength it breaks with, a box's half sizes or a radius, and for bullets how far around the hit fragments break.
+[r6-maps](https://github.com/nicktstewart/r6-maps) reads them from the player's own installation and writes them
+into its levels, so the desktop app's 3D view sizes each cut as the game does ([3D view](../3d.md)). Measured on
+Y11S4:
+
+| Input | Cuts with |
+| --- | --- |
+| impact grenade | a 0.7 m sphere, strength 100000 |
+| rifle bullets | fragments within 7 to 17 cm, strength 175 |
+| shotgun pellets | fragments within 20 cm, strength 1850 |
+| a 0.4 m sphere seen only on soft walls | strength 50000 |
+
+On a Theme Park team deathmatch, 2677 cuts landed on 240 map objects and 44 objects fell. Bullet cuts sit within
+0.3 m of the replay's destruction hits; impact grenade cuts sit on the blast, about 19 ticks after it.

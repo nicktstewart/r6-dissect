@@ -95,7 +95,9 @@ const view = {
   aimHit: null, // where the followed player's aim meets the level: {dist, point}
   focus: null, // double-click focus: {target, pos} the orbit camera glides to
   xray: true, // players show through walls and floors
-  panels: [], // the level's breakable wall and floor panels (r6-maps): {shape, min, max}
+  panels: [], // the level's breakable wall and floor panels (r6-maps): {entity, shape, min, max}
+  objects: new Set(), // ids of the level's breakable furniture and decor (r6-maps)
+  inputs: {}, // the game's destruction inputs by id (r6-maps): {strength, box, radius, fragments}
   clipZ: 1e6, // the cut above the shown floor; lifted while the camera is inside that floor
 };
 try { view.xray = localStorage.getItem("r6dissect.viewer.xray") !== "0"; } catch (_) { /* private mode */ }
@@ -1015,6 +1017,8 @@ function parseModel(buf, name) {
       });
       const ex = (gltf.parser && gltf.parser.json && gltf.parser.json.asset && gltf.parser.json.asset.extras) || {};
       view.panels = (ex.r6maps && ex.r6maps.panels) || [];
+      view.objects = new Set((ex.r6maps && ex.r6maps.objects) || []);
+      view.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
       const level = new THREE.Group();
       level.add(root, panelSurfaces(view.panels));
       level.updateMatrixWorld(true);
@@ -1188,6 +1192,81 @@ function openingOf(cls, h, width) {
   }
 }
 
+// The game's own cuts (r6-dissect `cuts`, decoded from the replay's RealBlast records), each sized by the input
+// that made it (r6-maps `inputs`, read from the player's game files):
+// - bullets and pellets break fragments around the hit: a disc of `fragments` times the cut's scale, along the shot;
+// - box inputs cut a box of their half sizes, other inputs a sphere of their radius, both times the scale;
+// - inputs weaker than 100 only break glass and barricades, and cuts on furniture and glass are left out;
+// - studs and joists break only under inputs of strength 1000 and more (shotguns, grenades, charges);
+// - an object the replay marks collapsed opens whole: the panel it is, or the panel it lies in.
+// Reinforcements still open by the rules (hard breaches), as their cuts are not matched to the panels yet.
+function recordCuts(cuts, r, low) {
+  const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
+  const byId = new Map(view.panels.map((pn) => [String(pn.entity), pn]));
+  const inside = (pn, p, m) => p.x >= pn.min[0] - m && p.x <= pn.max[0] + m && p.y >= pn.min[1] - m && p.y <= pn.max[1] + m && p.z >= pn.min[2] - m && p.z <= pn.max[2] + m;
+  const vol = (pn) => (pn.max[0] - pn.min[0] + 0.01) * (pn.max[1] - pn.min[1] + 0.01) * (pn.max[2] - pn.min[2] + 0.01);
+  // the panel a cut or object is on: by its id, else the smallest panel around its position
+  const panelOf = (id, p) => {
+    if (byId.has(String(id))) return byId.get(String(id));
+    if (view.objects.has(String(id))) return null;
+    let best = null;
+    for (const pn of view.panels) if (inside(pn, p, 0.12) && (!best || vol(pn) < vol(best))) best = pn;
+    return best;
+  };
+  const isObject = (id) => view.objects.has(String(id));
+  const basis = (d) => {
+    const n = Math.hypot(d.x, d.y, d.z) > 0.5 ? d : Z;
+    const a = Math.abs(n.z) < 0.9 ? Z : X;
+    let u = { x: a.y * n.z - a.z * n.y, y: a.z * n.x - a.x * n.z, z: a.x * n.y - a.y * n.x };
+    const l = Math.hypot(u.x, u.y, u.z);
+    u = { x: u.x / l, y: u.y / l, z: u.z / l };
+    return { n, u, v: { x: n.y * u.z - n.z * u.y, y: n.z * u.x - n.x * u.z, z: n.x * u.y - n.y * u.x } };
+  };
+  for (const c of r.cuts) {
+    if (c.on !== "map" || isObject(c.object)) continue;
+    const inp = view.inputs[c.source];
+    if (!inp) continue;
+    const strength = Math.max(...(inp.strength || [0]));
+    if (strength < 100) continue;
+    const pn = panelOf(c.object, c.position);
+    if (pn && pn.shape === "window") continue;
+    const slab = pn ? pn.shape === "floor" : Math.abs(c.direction.z) > 0.8;
+    if (slab && c.position.z <= low) continue; // the ground outside: nothing to break
+    const s = c.scale || 1;
+    const flags = (strength >= 1000 ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0);
+    const t = c.time.time;
+    if (inp.fragments) {
+      const { n, u, v } = basis(c.direction);
+      const R = Math.max(inp.fragments * s, inp.radius);
+      cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 0, flags, discs: [[0, 0, R]] });
+    } else if (inp.box) {
+      const h = inp.box;
+      cuts.push({ t, o: c.position, u: X, v: Y, n: Z, r: Math.max(h[0], h[1]) * s, depth: Math.max(h[2], h[3]) * s, kind: 2,
+        half: Math.max(h[4], h[5]) * s, flags, discs: [] });
+    } else if (inp.radius > 0) {
+      cuts.push({ t, o: c.position, u: X, v: Y, n: Z, r: inp.radius * s, depth: 0, kind: 1, flags, discs: [] });
+    }
+  }
+  for (const ob of r.cutObjects || []) {
+    if (!ob.collapsed || ob.on !== "map" || isObject(ob.object)) continue;
+    const pn = panelOf(ob.object, ob.position);
+    if (!pn || pn.shape === "window") continue;
+    const c = [0, 1, 2].map((k) => (pn.min[k] + pn.max[k]) / 2), h = [0, 1, 2].map((k) => (pn.max[k] - pn.min[k]) / 2 + 0.05);
+    cuts.push({ t: ob.collapsed.time, o: { x: c[0], y: c[1], z: c[2] }, u: X, v: Y, n: Z, r: h[0], depth: h[1], kind: 2, half: h[2] + 0.1,
+      flags: CUT_STUDS | CUT_SLAB, discs: [] });
+  }
+  // reinforcements: hard breaches by the rules
+  for (const hl of r.holes || []) {
+    if (!hl.gadget || !HARD.has(hl.gadget) || !hl.origin || !hl.normal || !hl.opened) continue;
+    const geo = hl.geometry || {}, [width, round] = OPENING[hl.gadget] || [1.0, 3];
+    const h = geo.chargeHeight ?? 1.0, op = openingOf(geo.fits || geo.class, h, width);
+    if (!op) continue;
+    const u = hl.u || { x: -hl.normal.y, y: hl.normal.x, z: 0 };
+    cuts.push({ t: hl.opened.time, o: { x: hl.origin.x, y: hl.origin.y, z: hl.origin.z - h + (op[0] + op[1]) / 2 }, u, v: Z, n: hl.normal,
+      r: op[2] / 2, depth: 0.4, kind: 3, b: (op[1] - op[0]) / 2, p: round, flags: CUT_HARD | CUT_STUDS, discs: [] });
+  }
+}
+
 function buildCuts() {
   const cuts = []; // {t, o, u, v, n, r, depth, kind, flags, discs, half, b, p}
   const r = S.round;
@@ -1197,7 +1276,9 @@ function buildCuts() {
   zs.sort((a, b) => a - b);
   const low = (zs.length ? zs[Math.floor(zs.length * 0.02)] : 0) + 1;
   const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
-  if (view.model && r) {
+  if (view.model && r && (r.cuts || []).length && Object.keys(view.inputs).length) {
+    recordCuts(cuts, r, low);
+  } else if (view.model && r) {
     const opened = []; // blasts that have an opening, by time and place
     for (const hl of r.holes || []) {
       if (!hl.origin || !hl.normal || !hl.opened) continue;
@@ -1295,7 +1376,7 @@ function buildCuts() {
 }
 function setModel(m) {
   clear(mapGroup);
-  if (!m) { grid = null; view.panels = []; }
+  if (!m) { grid = null; view.panels = []; view.objects = new Set(); view.inputs = {}; }
   view.model = m;
   let plan = "0";
   try { plan = localStorage.getItem("r6dissect.viewer.plan") || "0"; } catch (_) { /* private mode */ }

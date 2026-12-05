@@ -51,6 +51,8 @@ type Reader struct {
 	Holes                          []Hole           `json:"holes,omitempty"`
 	Damage                         []Damage         `json:"damage,omitempty"`
 	Blasts                         []Blast          `json:"blasts,omitempty"`
+	Cuts                           []Cut            `json:"cuts,omitempty"`
+	CutObjects                     []CutObject      `json:"cutObjects,omitempty"`
 	Melee                          []MeleeSwing     `json:"melee,omitempty"`
 	Deaths                         []PlayerDeath    `json:"deaths,omitempty"`
 	Rappels                        []Rappel         `json:"rappels,omitempty"`
