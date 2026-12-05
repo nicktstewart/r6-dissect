@@ -57,6 +57,8 @@ Topics:
 | [Rappel](format/rappel.md) | rope and hook entities, who is on the rope |
 | [Pings](format/pings.md) | marker channel: yellow and smart pings, spotted enemies |
 | [Decals](format/decals.md) | decal channel: bullet holes, blood, blood trails |
+| [Sounds](format/sounds.md) | sound channel: sound starts and ends, categories, emitters, surfaces |
+| [Visual effects](format/effects.md) | FX channel: every effect with its class name, kind, end and player |
 | [Events channel](format/events-channel.md) | column layout, event classes |
 | [Destruction](format/destruction.md) | materials, damage records, blasts, hole reconstruction, studs, surfaces, charge openings |
 | [Melee](format/melee.md) | animation graph, swings, hammer, targets |
@@ -77,6 +79,6 @@ Most rules were established by differential analysis of decompressed replays (`r
 and custom rounds and on several thousand tier-1 pro rounds of Y11S2 and Y11S3 (August to October 2026), then
 checked against independent signals in the same files (kill feed against scoreboard, health against deaths, and so
 on). Y11S4 notes come from local matches recorded at the start of that season. The earlier upstream format work is in
-[redraskal/r6-dissect](https://github.com/redraskal/r6-dissect). The channel framing, the marker, decal and HUD channel layouts and the
-animation table are ported from [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT,
+[redraskal/r6-dissect](https://github.com/redraskal/r6-dissect). The channel framing, the marker, decal, sound and HUD channel layouts, the
+effect names and the animation table are ported from [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT,
 including its open pull request #2) and checked here against the parser's own signals.

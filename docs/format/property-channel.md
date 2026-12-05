@@ -31,7 +31,7 @@ Each entry starts with a u64 ID: an entity ID like `0xF0xxxxxx`, or an ID from a
 97 % of one round's 6,192 blocks parse with these sizes. The rest have `0x01` entries with a sub-list whose layout is
 not solved. What the positions and vectors of the second ID space belong to is not known.
 
-The parser does not use this channel yet.
+This is `SoundChannel`: its decoded layout, starts, ends and switches are on [Sounds](sounds.md) (`dissect/sounds.go`).
 
 ## Related: game-events channel
 

@@ -7,7 +7,7 @@ Replay parser, CLI and 2D round viewer for Rainbow Six Siege match replays (`.re
 This fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) reads far more of the replay
 than the header and kill feed: every player's position, facing, camera aim and stance on every update, exact
 deaths, health and damage, loadouts, the scoreboard, plant and disable attribution, gadgets and their owners,
-rappels, melee, wall destruction, the game's own event timeline, pings, bullet and blood decals,
+rappels, melee, wall destruction, the game's own event timeline, pings, bullet and blood decals, sounds, visual effects,
 postures (lean, aim down sights) and reloads. It is checked against 5,404 tier-1 pro rounds (August to October 2026)
 and current for Y11S4 (Operation Vital Signal, December 2026).
 
@@ -53,6 +53,8 @@ rows and the header's `endTime`.
 | `melee` | Every melee swing (knife, Aruni's and Skopós's punches, Azami's kunai) from the character's animation graph, plus Sledge's hammer impacts: tick, player, kind, view, what it hit (player, barricade, panel, gadget, wall, floor, ceiling or air, with the point), the hole it lies on and clusters of swings on one wall spot. |
 | `pings` | Yellow and smart pings with the pinger, position and lifetime; spotted enemies (Y11S2+). |
 | `decals` | Bullet holes, blood and blood trails with position, surface normal and wall, floor or ceiling (Y11S2+). |
+| `sounds` | Every sound the game played: start and end tick, category (footsteps, weapons, impacts…), sound id, emitting player, position, the surface underfoot and the weapon family; one compact array per sound (Y11S2+). |
+| `effects` | Every visual effect: tick, end, class, name and kind (explosion, breach, gadget, smoke…), player and position (Y11S2+). |
 | `reloads` | Every reload per player and weapon, with the magazine before and after (Y11S2+). |
 
 ### Movement
@@ -301,7 +303,7 @@ Built on [r6-dissect](https://github.com/redraskal/r6-dissect) by Benjamin Ryan
 ([redraskal](https://github.com/redraskal)), with work by [stnokott](https://github.com/stnokott) and other
 contributors, and reverse engineering by [draguve](https://github.com/draguve) and contributors at
 [draguve/R6-Replays](https://github.com/draguve/R6-Replays). The channel framing, timeline, frame time table, pings, decals,
-postures and reloads follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
+sounds, visual effect names, postures and reloads follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
 notes, the map calibration and the viewer are by Nick Stewart ([nicktstewart](https://github.com/nicktstewart)).
 Floor plans: [siegemaps](https://github.com/nicktstewart/siegemaps), based on Sternab's collection.
 
