@@ -306,6 +306,8 @@ func (r *Reader) readMovement() {
 	r.readMelee(tickAt, clock, owners)
 	r.readPings(clock, owners)
 	r.readDecals(clock, owners)
+	r.readSounds(owners)
+	r.readEffects(owners)
 	r.readReloads(clock)
 	r.readWeapons(clock, owners)
 }

@@ -29,6 +29,8 @@ type RoundExport struct {
 	Reloads       []Reload           `json:"reloads,omitempty"`
 	Weapons       []PlayerWeapon     `json:"weapons,omitempty"`
 	Shots         []Shot             `json:"shots,omitempty"`
+	Sounds        []Sound            `json:"sounds,omitempty"`
+	VisualEffects []VisualEffect     `json:"effects,omitempty"`
 	Trace         *Trace             `json:"trace,omitempty"`
 }
 
@@ -61,6 +63,8 @@ func (r *Reader) Export() RoundExport {
 		r.Reloads,
 		r.Weapons,
 		r.Shots,
+		r.Sounds,
+		r.VisualEffects,
 		r.Trace,
 	}
 }
