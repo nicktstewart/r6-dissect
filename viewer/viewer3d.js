@@ -1155,20 +1155,19 @@ uniform vec2 uGridOrigin; uniform vec2 uGridDim; uniform int uGridStart; uniform
 varying vec3 vCutWorld;
 vec4 cutAt(int i) { return texelFetch(uCuts, ivec2(i % ${CUT_W}, i / ${CUT_W}), 0); }
 float cutHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-// a hole broken into chunks, as the game breaks walls: the hole's plane is split into cells around jittered seeds,
-// about as many as the input's chunk count, and a cell falls out when its seed lies inside the hole's radius,
-// which varies from cell to cell, so the edge is ragged and made of straight pieces
-bool chunked(vec2 p, float r, float chunks, float seed) {
-  float s = r * sqrt(3.14159 / max(chunks, 3.0));
-  vec2 c = p / s, ic = floor(c), bq = vec2(0.0), bc = vec2(0.0);
+// a hole broken into chunks, as the game breaks walls: the wall's plane is split into cells around jittered seeds,
+// on one grid per cell size anchored in the world, so holes that overlap take the same cells and merge cleanly. A
+// cell falls out when its seed lies inside the hole's radius, which varies from cell to cell: ragged straight edges.
+bool chunked(vec2 p, vec2 o, float r, float s) {
+  vec2 c = (p + o) / s, ic = floor(c), bq = vec2(0.0), bc = vec2(0.0);
   float best = 1e9;
   for (int a = -1; a <= 1; a++) for (int e = -1; e <= 1; e++) {
     vec2 cc = ic + vec2(float(a), float(e));
-    vec2 q = cc + 0.15 + 0.7 * vec2(cutHash(cc + seed), cutHash(cc + seed + 19.3));
+    vec2 q = cc + 0.15 + 0.7 * vec2(cutHash(cc + s * 13.7), cutHash(cc + s * 13.7 + 19.3));
     float dd = dot(q - c, q - c);
     if (dd < best) { best = dd; bq = q; bc = cc; }
   }
-  return length(bq) * s < r * (0.72 + 0.4 * cutHash(bc + seed + 7.1));
+  return length(bq * s - o) < r * (0.72 + 0.4 * cutHash(bc + s * 5.3 + 7.1));
 }
 void applyCuts() {
   if (uCutMode == 3) {
@@ -1208,7 +1207,7 @@ void applyCuts() {
       if (abs(z) > t2.w) continue;
       float r = t1.w;
       if (t4.z > 0.5) { float rr = r * r - z * z; if (rr <= 0.0) continue; r = sqrt(rr); }
-      if (chunked(vec2(dot(d, t1.xyz), dot(d, t2.xyz)), r, t4.x, t4.y)) discard;
+      if (chunked(vec2(dot(d, t1.xyz), dot(d, t2.xyz)), vec2(dot(t0.xyz, t1.xyz), dot(t0.xyz, t2.xyz)), r, t4.x)) discard;
       continue;
     }
     if (kind == 2) { if (abs(d.x) < t1.w && abs(d.y) < t2.w && abs(d.z) < t4.z) discard; continue; }
@@ -1295,7 +1294,6 @@ function recordCuts(cuts, r, low) {
     }
     return pn.max[0] - pn.min[0] < pn.max[1] - pn.min[1] ? X : Y;
   };
-  let k = 0;
   for (const c of r.cuts) {
     if (c.on !== "map" || isObject(c.object)) continue;
     const inp = view.inputs[c.source];
@@ -1309,20 +1307,23 @@ function recordCuts(cuts, r, low) {
     const s = c.scale || 1;
     const flags = (strength >= 1000 ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0);
     const t = c.time.time;
-    const seed = (k++ * 7.31) % 1000, chunks = inp.chunks || 12;
+    // chunk size: two grids only, so that holes overlapping on a wall take the same cells and leave no slivers:
+    // 4 cm chunks for bullet and pellet holes, 20 cm chunks for blasts (an impact grenade's 0.7 m hole in about 40)
+    const cellOf = (R) => (R < 0.3 ? 0.04 : 0.2);
+    const plane = basis(normalOf(pn, slab, c.position)); // the wall's or floor's plane, so all its holes share one grid
     if (inp.fragments) {
-      const { n, u, v } = basis(c.direction);
+      const { n, u, v } = plane;
       const R = Math.max(inp.fragments * s, inp.radius);
-      cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, chunks, seed, discs: [] });
+      cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: cellOf(R), discs: [] });
     } else if (inp.box) {
       const h = inp.box;
       cuts.push({ t, o: c.position, u: X, v: Y, n: Z, r: Math.max(h[0], h[1]) * s, depth: Math.max(h[2], h[3]) * s, kind: 2,
         half: Math.max(h[4], h[5]) * s, flags, discs: [] });
     } else if (inp.radius > 0) {
       // a ball, broken into chunks on the plane of the wall or floor it is on
-      const { n, u, v } = basis(normalOf(pn, slab, c.position));
+      const { n, u, v } = plane;
       const R = inp.radius * s;
-      cuts.push({ t, o: c.position, u, v, n, r: R, depth: R, kind: 4, ball: true, flags, chunks, seed, discs: [] });
+      cuts.push({ t, o: c.position, u, v, n, r: R, depth: R, kind: 4, ball: true, flags, cell: cellOf(R), discs: [] });
     }
   }
   for (const ob of r.cutObjects || []) {
@@ -1435,7 +1436,7 @@ function buildCuts() {
     data.set([c.u.x, c.u.y, c.u.z, c.r], b + 4);
     data.set([c.v.x, c.v.y, c.v.z, c.depth], b + 8);
     data.set([c.n.x, c.n.y, c.n.z, c.kind + 16 * (c.flags || 0)], b + 12);
-    data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : c.kind === 4 ? [c.chunks, c.seed, c.ball ? 1 : 0, c.reach]
+    data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : c.kind === 4 ? [c.cell, 0, c.ball ? 1 : 0, c.reach]
       : [disc, c.discs.length, c.half || 0, c.reach], b + 16);
     for (const d of c.discs) { data.set([d[0], d[1], d[2], 0], disc * 4); disc++; }
   });
