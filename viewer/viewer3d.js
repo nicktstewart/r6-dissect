@@ -26,7 +26,7 @@ const FORTIFY_SIZE = { // metres: width, height, thickness (docs/format/entities
   barricade: [1.2, 2.2, 0.04],
   "hatch cover": [1.2, 1.2, 0.04],
 };
-const COLORS = { reinforcement: 0x5d8fc4, barricade: 0xb98a52, hole: 0x111111, floorHole: 0x000000 };
+const COLORS = { reinforcement: 0x4a86d4, barricade: 0xc0503c, hole: 0x111111, floorHole: 0x000000 };
 
 // ---------- setup ----------
 
@@ -500,6 +500,10 @@ function addFortify(geo, q, g, color, opacity) {
 
 // fitFortify sizes each reinforcement to the wall panel (or hatch) of the level it sits on: the replay gives only
 // its anchor, and panels differ (1.6 to 2.4 m wide, 3 m tall). Without a level, the replay's own shape is kept.
+// hatch panels: shape "hatch" since r6-maps format 5; in older levels, a breakable floor at most 2.4 m across
+const isHatch = (pn) => pn.shape === "hatch" || (pn.shape === "floor" && Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) <= 2.4);
+const isSlab = (pn) => pn.shape === "floor" || pn.shape === "hatch";
+
 function fitFortify() {
   for (const f of view.fortify) {
     const g = f.g, own = f.mesh.userData.own;
@@ -507,7 +511,7 @@ function fitFortify() {
     if (!kind || !own) continue;
     let best = null;
     for (const pn of view.panels) {
-      if (pn.shape !== kind) continue;
+      if (kind === "wall" ? pn.shape !== "wall" : !isHatch(pn)) continue;
       const out = [0, 1, 2].reduce((a, k) => a + Math.max(pn.min[k] - [g.pos.x, g.pos.y, g.pos.z][k], 0, [g.pos.x, g.pos.y, g.pos.z][k] - pn.max[k]) ** 2, 0);
       if (out < 0.3 * 0.3 && (!best || out < best.out)) best = { pn, out };
     }
@@ -1004,9 +1008,13 @@ function parseModel(buf, name) {
         root.rotation.x = Math.PI / 2;
       }
       const mats = new Map(); // one material per part, flat shaded (the levels carry no normals)
+      levelHasHatches = false;
+      root.traverse((o) => { if (/breakablehatch/.test(`${o.name}`.toLowerCase().replace(/[^a-z]/g, ""))) levelHasHatches = true; });
+      const hide = [];
       root.traverse((o) => {
         if (!o.isMesh) return;
         const part = partOf(o);
+        if (part === "decor") { hide.push(o); return; } // paintings, posters, mirrors: they only hide the walls
         // Destructible floors are steel joists on an untextured plate; the boards over them, where players stand,
         // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
         // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
@@ -1015,10 +1023,14 @@ function parseModel(buf, name) {
         o.material = mats.get(part);
         if (part === "window") o.renderOrder = 5; // glass after the solid level
       });
+      for (const o of hide) o.removeFromParent();
       const ex = (gltf.parser && gltf.parser.json && gltf.parser.json.asset && gltf.parser.json.asset.extras) || {};
       view.panels = (ex.r6maps && ex.r6maps.panels) || [];
       view.objects = new Set((ex.r6maps && ex.r6maps.objects) || []);
       view.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
+      const slabs = view.panels.filter(isSlab).slice(0, 128);
+      slabs.forEach((pn, i) => { cutUniforms.uSlabs.value[2 * i].set(...pn.min, 0); cutUniforms.uSlabs.value[2 * i + 1].set(...pn.max, 0); });
+      cutUniforms.uSlabCount.value = slabs.length;
       const level = new THREE.Group();
       level.add(root, panelSurfaces(view.panels));
       level.updateMatrixWorld(true);
@@ -1034,14 +1046,14 @@ function parseModel(buf, name) {
 // procedurally (that is what its destruction cuts), so the archives hold only the studs and joists inside: without
 // these faces, walls look like bare frames and floors like dark stripes. Each panel is a box over its bounds, all in
 // one mesh per kind, with the cut shader so the round's holes open in them.
-const SURFACE_COLORS = { soft: 0xe2b27c, hatch: 0xe3c34a, floor: 0x8a929c };
+const SURFACE_COLORS = { soft: 0xe5843f, hatch: 0xe3c34a, floor: 0x8a929c };
 function panelSurfaces(panels) {
   const parts = { soft: [], hatch: [], floor: [] };
   for (const pn of panels) {
     const e = [0, 1, 2].map((k) => pn.max[k] - pn.min[k]);
     let kind = null, pad = [0.01, 0.01, 0.01];
     if (pn.shape === "wall" && Math.min(e[0], e[1]) >= 0.05 && e[2] >= 1.5) kind = "soft";
-    else if (pn.shape === "floor" && e[2] >= 0.2) kind = Math.max(e[0], e[1]) <= 2.4 ? "hatch" : "floor";
+    else if (isSlab(pn) && e[2] >= 0.2) kind = isHatch(pn) ? "hatch" : "floor";
     if (!kind) continue;
     parts[kind].push({ min: pn.min.map((v, k) => v - pad[k]), max: pn.max.map((v, k) => v + pad[k]) });
   }
@@ -1069,13 +1081,19 @@ function panelSurfaces(panels) {
   return g;
 }
 
-// partOf names the part from the node's name (r6-maps, docs in its export.rs): soft walls, hatches and breakable
-// floors, windows (glass), other breakables (furniture, props), ground plates, ground (walkable), structure.
+// partOf names the part from the node's name (r6-maps, docs in its export.rs): soft walls, banisters, hatches,
+// breakable floors, windows (glass), paintings and posters, other breakables (furniture, props), ground plates,
+// ground (walkable), structure. Levels before r6-maps format 5 file hatches under breakable floors.
+let levelHasHatches = false;
 function partOf(o) {
   // three's glTF loader cleans node names: "breakable:floor ground #0,1" arrives as "breakablefloor_ground_#0,1"
   const n = `${o.name} ${o.parent ? o.parent.name : ""}`.toLowerCase().replace(/[^a-z ]/g, "");
   if (/breakablewall/.test(n)) return "soft";
-  if (/breakablefloor/.test(n)) return "hatch";
+  if (/breakablerailing/.test(n)) return "railing";
+  if (/breakablehatch/.test(n)) return "hatch";
+  if (/breakabledecor/.test(n)) return "decor";
+  if (/breakablestairs/.test(n)) return "ground"; // breakable stair treads are floor, not furniture
+  if (/breakablefloor/.test(n)) return levelHasHatches ? "floor" : "hatch";
   if (/breakablewindow/.test(n)) return "window";
   if (/breakableobject/.test(n)) return "object";
   if (/^plate/.test(n)) return "plate";
@@ -1087,14 +1105,18 @@ function partOf(o) {
 }
 
 const PLATE_LIFT = 0.08;
-const PART_COLORS = { soft: 0xb57a45, hatch: 0xe3c34a, window: 0xa9d4ee, object: 0x9a8a78, plate: 0x7d8691, ground: 0x7a838e, structure: 0xa6aeb8 };
+// One colour, one meaning: destructible walls and banisters orange, hatches yellow, glass light blue, furniture
+// and props light brown; reinforcements blue and barricades red (above). Everything else, breakable floors
+// included, is grey.
+const PART_COLORS = { soft: 0xe5843f, railing: 0xe5843f, hatch: 0xe3c34a, floor: 0x9aa2ac, window: 0xa9d4ee, object: 0xc4a47c, plate: 0x7d8691, ground: 0x7a838e, structure: 0xa6aeb8 };
 
 // levelMaterial: soft walls and hatches can be cut open by the round's holes and blasts; glass is see-through
 function levelMaterial(part) {
   const color = PART_COLORS[part] ?? PART_COLORS.structure;
   if (part === "window") return new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
   const m = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
-  if (part === "soft" || part === "hatch") cutMaterial(m, 2); // studs and joists: only what breaks them
+  if (part === "soft" || part === "hatch" || part === "floor") cutMaterial(m, 2); // studs and joists: only what breaks them
+  if (part === "railing") cutMaterial(m, 0); // banisters break under every cut, bullets included
   if (part === "plate") cutMaterial(m, 3); // the boards of floors over joists
   return m;
 }
@@ -1114,6 +1136,10 @@ const cutUniforms = {
   uGridOrigin: { value: new THREE.Vector2() },
   uGridDim: { value: new THREE.Vector2() },
   uGridStart: { value: 0 },
+  // plates are drawn only inside breakable floors and hatches (their boxes, min and max): elsewhere the game's
+  // untextured plates are blockers it never draws, such as one over Villa's stairwell
+  uSlabs: { value: Array.from({ length: 256 }, () => new THREE.Vector4()) },
+  uSlabCount: { value: 0 },
 };
 const GRID_CELL = 4;
 
@@ -1125,10 +1151,35 @@ function cutMaterial(mat, mode) {
       .replace("#include <project_vertex>", "#include <project_vertex>\n  vCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("void main() {", `uniform highp sampler2D uCuts; uniform int uCutCount; uniform float uTime; uniform int uCutMode;
-uniform vec2 uGridOrigin; uniform vec2 uGridDim; uniform int uGridStart;
+uniform vec2 uGridOrigin; uniform vec2 uGridDim; uniform int uGridStart; uniform vec4 uSlabs[256]; uniform int uSlabCount;
 varying vec3 vCutWorld;
 vec4 cutAt(int i) { return texelFetch(uCuts, ivec2(i % ${CUT_W}, i / ${CUT_W}), 0); }
+float cutHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// a hole broken into chunks, as the game breaks walls: the hole's plane is split into cells around jittered seeds,
+// about as many as the input's chunk count, and a cell falls out when its seed lies inside the hole's radius,
+// which varies from cell to cell, so the edge is ragged and made of straight pieces
+bool chunked(vec2 p, float r, float chunks, float seed) {
+  float s = r * sqrt(3.14159 / max(chunks, 3.0));
+  vec2 c = p / s, ic = floor(c), bq = vec2(0.0), bc = vec2(0.0);
+  float best = 1e9;
+  for (int a = -1; a <= 1; a++) for (int e = -1; e <= 1; e++) {
+    vec2 cc = ic + vec2(float(a), float(e));
+    vec2 q = cc + 0.15 + 0.7 * vec2(cutHash(cc + seed), cutHash(cc + seed + 19.3));
+    float dd = dot(q - c, q - c);
+    if (dd < best) { best = dd; bq = q; bc = cc; }
+  }
+  return length(bq) * s < r * (0.72 + 0.4 * cutHash(bc + seed + 7.1));
+}
 void applyCuts() {
+  if (uCutMode == 3) {
+    bool under = false;
+    for (int i = 0; i < 128; i++) {
+      if (i >= uSlabCount) break;
+      vec3 lo = uSlabs[2 * i].xyz - vec3(0.2, 0.2, 0.5), hi = uSlabs[2 * i + 1].xyz + vec3(0.2, 0.2, 0.5);
+      if (all(greaterThanEqual(vCutWorld, lo)) && all(lessThanEqual(vCutWorld, hi))) { under = true; break; }
+    }
+    if (!under) discard;
+  }
   if (uCutCount == 0) return;
   vec2 g = floor((vCutWorld.xy - uGridOrigin) / ${GRID_CELL.toFixed(1)});
   if (g.x < 0.0 || g.y < 0.0 || g.x >= uGridDim.x || g.y >= uGridDim.y) return;
@@ -1152,6 +1203,14 @@ void applyCuts() {
     vec4 t1 = cutAt(b + 1);
     if (kind == 1) { if (dot(d, d) < t1.w * t1.w) discard; continue; }
     vec4 t2 = cutAt(b + 2);
+    if (kind == 4) { // chunks: on the cut's plane (u, v), within its depth; a ball's section shrinks with depth
+      float z = dot(d, t3.xyz);
+      if (abs(z) > t2.w) continue;
+      float r = t1.w;
+      if (t4.z > 0.5) { float rr = r * r - z * z; if (rr <= 0.0) continue; r = sqrt(rr); }
+      if (chunked(vec2(dot(d, t1.xyz), dot(d, t2.xyz)), r, t4.x, t4.y)) discard;
+      continue;
+    }
     if (kind == 2) { if (abs(d.x) < t1.w && abs(d.y) < t2.w && abs(d.z) < t4.z) discard; continue; }
     if (abs(dot(d, t3.xyz)) > t2.w) continue;
     float x = dot(d, t1.xyz), y = dot(d, t2.xyz);
@@ -1222,6 +1281,21 @@ function recordCuts(cuts, r, low) {
     u = { x: u.x / l, y: u.y / l, z: u.z / l };
     return { n, u, v: { x: n.y * u.z - n.z * u.y, y: n.z * u.x - n.x * u.z, z: n.x * u.y - n.y * u.x } };
   };
+  // the normal of a panel: a wall's thin axis across the ground, up for floors
+  const normalOf = (pn, slab, p) => {
+    if (slab) return Z;
+    if (!pn) { // the nearest wall within 1 m
+      let best = 1;
+      for (const w of view.panels) {
+        if (w.shape !== "wall") continue;
+        const out = Math.sqrt([0, 1, 2].reduce((a, k) => a + Math.max(w.min[k] - [p.x, p.y, p.z][k], 0, [p.x, p.y, p.z][k] - w.max[k]) ** 2, 0));
+        if (out < best) { best = out; pn = w; }
+      }
+      if (!pn) return X;
+    }
+    return pn.max[0] - pn.min[0] < pn.max[1] - pn.min[1] ? X : Y;
+  };
+  let k = 0;
   for (const c of r.cuts) {
     if (c.on !== "map" || isObject(c.object)) continue;
     const inp = view.inputs[c.source];
@@ -1229,28 +1303,32 @@ function recordCuts(cuts, r, low) {
     const strength = Math.max(...(inp.strength || [0]));
     if (strength < 100) continue;
     const pn = panelOf(c.object, c.position);
-    if (pn && pn.shape === "window") continue;
-    const slab = pn ? pn.shape === "floor" : Math.abs(c.direction.z) > 0.8;
+    if (pn && (pn.shape === "window" || pn.shape === "decor")) continue;
+    const slab = pn ? isSlab(pn) : Math.abs(c.direction.z) > 0.8;
     if (slab && c.position.z <= low) continue; // the ground outside: nothing to break
     const s = c.scale || 1;
     const flags = (strength >= 1000 ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0);
     const t = c.time.time;
+    const seed = (k++ * 7.31) % 1000, chunks = inp.chunks || 12;
     if (inp.fragments) {
       const { n, u, v } = basis(c.direction);
       const R = Math.max(inp.fragments * s, inp.radius);
-      cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 0, flags, discs: [[0, 0, R]] });
+      cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, chunks, seed, discs: [] });
     } else if (inp.box) {
       const h = inp.box;
       cuts.push({ t, o: c.position, u: X, v: Y, n: Z, r: Math.max(h[0], h[1]) * s, depth: Math.max(h[2], h[3]) * s, kind: 2,
         half: Math.max(h[4], h[5]) * s, flags, discs: [] });
     } else if (inp.radius > 0) {
-      cuts.push({ t, o: c.position, u: X, v: Y, n: Z, r: inp.radius * s, depth: 0, kind: 1, flags, discs: [] });
+      // a ball, broken into chunks on the plane of the wall or floor it is on
+      const { n, u, v } = basis(normalOf(pn, slab, c.position));
+      const R = inp.radius * s;
+      cuts.push({ t, o: c.position, u, v, n, r: R, depth: R, kind: 4, ball: true, flags, chunks, seed, discs: [] });
     }
   }
   for (const ob of r.cutObjects || []) {
     if (!ob.collapsed || ob.on !== "map" || isObject(ob.object)) continue;
     const pn = panelOf(ob.object, ob.position);
-    if (!pn || pn.shape === "window") continue;
+    if (!pn || pn.shape === "window" || pn.shape === "decor") continue;
     const c = [0, 1, 2].map((k) => (pn.min[k] + pn.max[k]) / 2), h = [0, 1, 2].map((k) => (pn.max[k] - pn.min[k]) / 2 + 0.05);
     cuts.push({ t: ob.collapsed.time, o: { x: c[0], y: c[1], z: c[2] }, u: X, v: Y, n: Z, r: h[0], depth: h[1], kind: 2, half: h[2] + 0.1,
       flags: CUT_STUDS | CUT_SLAB, discs: [] });
@@ -1318,7 +1396,7 @@ function buildCuts() {
       }
       // a blast on or under a hatch opens all of it, unless a reinforcement lay on it and the blast is soft
       for (const pn of view.panels) {
-        if (pn.shape !== "floor" || Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) > 2.4) continue;
+        if (!isHatch(pn)) continue;
         const p = [b.pos.x, b.pos.y, b.pos.z];
         const out = [0, 1, 2].reduce((a, k) => a + Math.max(pn.min[k] - p[k], 0, p[k] - pn.max[k]) ** 2, 0);
         if (out > 0.7 * 0.7) continue;
@@ -1335,7 +1413,8 @@ function buildCuts() {
   const list = cuts.slice(0, 4096);
   const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);
   // how far each cut reaches from its origin, and the squares that covers
-  for (const c of list) c.reach = c.kind === 2 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : c.kind === 3 ? Math.hypot(c.r, c.b, c.depth) : Math.hypot(c.r, c.depth);
+  for (const c of list) c.reach = c.kind === 2 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : c.kind === 3 ? Math.hypot(c.r, c.b, c.depth)
+    : c.kind === 4 ? Math.hypot(c.r * 1.15, c.depth) : Math.hypot(c.r, c.depth);
   let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
   for (const c of list) { lo = [Math.min(lo[0], c.o.x - c.reach), Math.min(lo[1], c.o.y - c.reach)]; hi = [Math.max(hi[0], c.o.x + c.reach), Math.max(hi[1], c.o.y + c.reach)]; }
   const dim = list.length ? [0, 1].map((k) => Math.min(256, Math.max(1, Math.ceil((hi[k] - lo[k]) / GRID_CELL)))) : [1, 1];
@@ -1356,7 +1435,8 @@ function buildCuts() {
     data.set([c.u.x, c.u.y, c.u.z, c.r], b + 4);
     data.set([c.v.x, c.v.y, c.v.z, c.depth], b + 8);
     data.set([c.n.x, c.n.y, c.n.z, c.kind + 16 * (c.flags || 0)], b + 12);
-    data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : [disc, c.discs.length, c.half || 0, c.reach], b + 16);
+    data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : c.kind === 4 ? [c.chunks, c.seed, c.ball ? 1 : 0, c.reach]
+      : [disc, c.discs.length, c.half || 0, c.reach], b + 16);
     for (const d of c.discs) { data.set([d[0], d[1], d[2], 0], disc * 4); disc++; }
   });
   let at = listStart;
