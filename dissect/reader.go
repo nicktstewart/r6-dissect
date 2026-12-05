@@ -62,6 +62,7 @@ type Reader struct {
 	Pings                          []Ping           `json:"pings,omitempty"`
 	Decals                         []Decal          `json:"decals,omitempty"`
 	Reloads                        []Reload         `json:"reloads,omitempty"`
+	Actions                        []PlayerAction   `json:"actions,omitempty"`
 	ReadMovement                   bool             `json:"-"` // decode player tracks during Read
 	banEntries                     []Ban
 	scoreboardPlayerCorpusLogged   bool

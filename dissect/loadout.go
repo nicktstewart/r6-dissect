@@ -65,6 +65,10 @@ type LoadoutItem struct {
 	Magazine int `json:"magazine,omitempty"`
 	Loaded   int `json:"loaded,omitempty"`
 	Reserve  int `json:"reserve,omitempty"`
+	// HUD flags of the slot (actions.go: readLoadoutFlags): the gadget is held in the weapon slot (the
+	// shields), and the weapon carries the operator's gadget (Nomad's, Buck's, Kali's and Glaz's guns).
+	HeldAsWeapon     bool `json:"heldAsWeapon,omitempty"`
+	GadgetAttachment bool `json:"gadgetAttachment,omitempty"`
 }
 
 type ammoState struct{ magazine, loaded, reserve int }
@@ -134,6 +138,23 @@ type Loadout struct {
 	Gadget          *LoadoutItem `json:"gadget,omitempty"`
 	SecondaryGadget *LoadoutItem `json:"secondaryGadget,omitempty"`
 	Drone           *LoadoutItem `json:"drone,omitempty"`
+}
+
+// item returns the item in slot, or nil.
+func (l *Loadout) item(slot LoadoutSlot) *LoadoutItem {
+	switch slot {
+	case SlotPrimary:
+		return l.Primary
+	case SlotSecondary:
+		return l.Secondary
+	case SlotGadget:
+		return l.Gadget
+	case SlotSecondaryGadget:
+		return l.SecondaryGadget
+	case SlotDrone:
+		return l.Drone
+	}
+	return nil
 }
 
 func (l *Loadout) set(slot LoadoutSlot, item *LoadoutItem) {
@@ -308,6 +329,7 @@ func (r *Reader) readLoadouts() {
 			r.Header.Players[i].Loadout = l
 		}
 	}
+	r.readLoadoutFlags()
 }
 
 func newLoadoutItem(hash uint64) *LoadoutItem {
