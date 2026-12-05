@@ -61,6 +61,8 @@ type Reader struct {
 	Timeline                       []TimelineEvent  `json:"timeline,omitempty"` // Y11S2+ (timeline.go)
 	Pings                          []Ping           `json:"pings,omitempty"`
 	Decals                         []Decal          `json:"decals,omitempty"`
+	Sounds                         []Sound          `json:"sounds,omitempty"`
+	VisualEffects                  []VisualEffect   `json:"effects,omitempty"`
 	Reloads                        []Reload         `json:"reloads,omitempty"`
 	ReadMovement                   bool             `json:"-"` // decode player tracks during Read
 	banEntries                     []Ban

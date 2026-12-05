@@ -29,6 +29,7 @@ type channelEvent struct {
 	entity     uint64
 	instigator uint64
 	flags      uint32
+	end        int      // tick of the 0x02 entry that ends the event (effects.go); 0 when not seen
 	extra      uint64   // the header's u32 at 20 (high) and u32 at 32 (low)
 	variants   [][]byte // 0x80 entries: tag then payload
 	points     int      // 0x40 point-list points
@@ -186,6 +187,10 @@ func parseEventBlock(body []byte, tick int, byID map[uint32]*channelEvent) ([]*c
 					e.floats = make(map[uint32]float32)
 				}
 				e.floats[binary.LittleEndian.Uint32(body[o+4:])] = float32At(body, o+8)
+			case 0x02:
+				if e := byID[binary.LittleEndian.Uint32(body[o:])]; e != nil {
+					e.end = tick
+				}
 			case 0x10, 0x20:
 				e := get(binary.LittleEndian.Uint32(body[o:]))
 				if e.vecs == nil {
