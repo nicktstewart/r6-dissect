@@ -407,7 +407,17 @@ function buildPlayers(round, tickTime) {
   const players = round.movement.map((m) => {
     const hp = headerPlayers.find((p) => (p.username || "") === (m.username || "") && !p.replacedBy) || {};
     const team = hp.role || teamRole(round, m.teamIndex);
-    const samples = m.samples.slice().sort((a, b) => a.time - b.time);
+    // Team Deathmatch tracks list lives (docs/format/entities.md): a respawned body sends one position
+    // where it is created, then nothing until the player deploys, so samples before deployTick are skipped.
+    const lives = (m.lives || []).map((l) => ({ life: l.life, deploy: l.deployTick || 0, death: l.deathTick || 0 }));
+    const lifeOf = new Map(lives.map((l) => [l.life, l]));
+    const samples = m.samples.filter((q) => { const l = q.life && lifeOf.get(q.life); return !l || l.life === 1 || q.tick >= l.deploy; })
+      .sort((a, b) => a.time - b.time);
+    // dead from each death until the next life's first position
+    const deadWindows = lives.filter((l) => l.death).map((l) => {
+      const next = samples.find((q) => q.life === l.life + 1);
+      return { t0: tickTime(l.death), t1: next ? next.time : Infinity };
+    });
     const h = health.get(m.username || "");
     const d = deaths.get(m.username || "");
     return {
@@ -418,7 +428,9 @@ function buildPlayers(round, tickTime) {
       loadout: hp.loadout || null,
       samples,
       death: d || null,
-      deathTime: d ? tickTime(d.tick) : null,
+      deathTime: lives.length ? null : d ? tickTime(d.tick) : null,
+      deadWindows,
+      lives: lives.length,
       maxHP: h ? h.max : 0,
       health: h ? (h.timeline || []).map((x) => ({ t: tickTime(x.tick), hp: x.health, max: x.max, state: x.state })).sort((a, b) => a.t - b.t) : [],
       damage: h ? (h.events || []).filter((e) => e.type === "damage").map((e) => ({ t: tickTime(e.tick), amount: e.amount, source: e.source, weapon: e.weaponName, headshot: e.headshot })) : [],
@@ -542,7 +554,7 @@ async function showRound(round, name) {
   if (!sameMap) fitView(); // keep the zoom between rounds of one match
   setStatus(`${name}: ${mapName}, round ${round.roundNumber != null ? round.roundNumber + 1 : "?"}, ${state.players.length} players` +
     (cal ? "" : ` (no floor plan for ${mapName} yet: all floors on a 5 m grid)`) +
-    (round.matchType && round.matchType.name === "TeamDeathmatch" ? " · Team Deathmatch: positions until each player's first death; the feed has every kill" : ""));
+    (round.matchType && round.matchType.name === "TeamDeathmatch" ? ` · Team Deathmatch: ${state.players.reduce((a, p) => a + (p.lives || 0), 0)} lives followed` : ""));
   draw();
 }
 
@@ -581,9 +593,22 @@ function lerpAngle(a, b, f) {
   return a + d * f;
 }
 
+function deadWindowAt(p, t) {
+  return p.deadWindows && p.deadWindows.length ? p.deadWindows.find((w) => t >= w.t0 && t < w.t1) || null : null;
+}
+
+function isDead(p, t) {
+  return (p.deathTime !== null && t >= p.deathTime) || !!deadWindowAt(p, t);
+}
+
 function sampleAt(p, t) {
   const s = p.samples;
   if (!s.length || t < s[0].time) return null;
+  const w = deadWindowAt(p, t);
+  if (w) { // between a death and the next life: the body where it fell
+    const before = s.filter((q) => q.time <= w.t0 + 0.05);
+    return before.length ? { ...before[before.length - 1], dead: true } : null;
+  }
   const end = p.deathTime !== null ? p.deathTime : s[s.length - 1].time;
   if (t > end + 0.05 && p.deathTime === null) return { ...s[s.length - 1], gone: true };
   let lo = 0, hi = s.length - 1;
@@ -607,7 +632,7 @@ function statusAt(p, t) {
   const h = stepAt(p.health, t);
   const po = stepAt(p.postures, t) || { state: "", gait: 0, lean: 0, ads: false };
   const reload = p.reloads.find((r) => r.t0 <= t && t < r.t1) || null;
-  const dead = p.deathTime !== null && t >= p.deathTime;
+  const dead = isDead(p, t);
   const hp = dead ? 0 : h ? h.hp : p.maxHP;
   const max = (h && h.max) || p.maxHP || 100;
   const downed = !dead && ((h && h.state === "downed") || po.state === "downed");
@@ -843,10 +868,11 @@ function drawPlayers(floor, px, o) {
       ctx.globalAlpha = 0.5 * alpha;
       ctx.lineWidth = 2 * px;
       ctx.beginPath();
-      let started = false;
+      let started = false, life = null;
       for (const q of p.samples) {
         if (q.time < t - TRAIL_SECONDS) continue;
         if (q.time > t) break;
+        if (q.life !== life) { started = false; life = q.life; }
         if (floorOf(q.z) !== state.floor) { started = false; continue; }
         const [x, y] = worldToImage(floor, q.x, q.y);
         if (started) ctx.lineTo(x, y); else { ctx.moveTo(x, y); started = true; }
@@ -937,7 +963,7 @@ function drawPlayers(floor, px, o) {
 function playerTip(p, st, s) {
   const bits = [];
   if (s.dead) {
-    const k = state.events.find((e) => e.kind === "kill" && e.target === p.name);
+    const k = state.events.filter((e) => e.kind === "kill" && e.target === p.name && e.t <= state.t + 0.5).pop();
     bits.push(k && k.actor ? `killed by ${nameHTML(k.actor)}${k.weapon ? ` · ${esc(k.weapon)}` : ""}${k.headshot ? " · headshot" : ""}` : "dead");
   } else {
     bits.push(`${Math.round(st.hp)} / ${st.max} HP${st.downed ? " · downed" : ""}`);

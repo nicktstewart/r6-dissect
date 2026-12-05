@@ -123,7 +123,7 @@ kills so far, a card for the followed player (loadout, damage taken, reloads, ki
 event feed of kills (weapon, headshot, team kill), downs, revives and defuser completions, also marked on the
 timeline. Space plays and pauses, arrow keys step one second, `,` and `.` a tenth, 1 to 9 switch floors, the
 wheel zooms and dragging pans. Click a player (in the list or on the map) to follow their floor, or an event
-to jump to it. Team Deathmatch rounds list every kill, but positions stop at each player's first death.
+to jump to it. Team Deathmatch rounds follow every life: players respawn, and their trails break between lives.
 Without the WebAssembly build it still opens JSON exports from the CLI. `?round=<url>`
 opens a hosted export. The [Pages workflow](.github/workflows/pages.yaml) publishes the viewer with the
 WebAssembly build.
