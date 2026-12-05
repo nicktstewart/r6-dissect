@@ -1092,7 +1092,12 @@ const cutUniforms = {
   uCuts: { value: new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType) },
   uCutCount: { value: 0 },
   uTime: { value: 0 },
+  // the cuts are filed under the 4 m squares (across the ground) they reach, so a pixel tests only those near it
+  uGridOrigin: { value: new THREE.Vector2() },
+  uGridDim: { value: new THREE.Vector2() },
+  uGridStart: { value: 0 },
 };
+const GRID_CELL = 4;
 const BLAST_RADIUS = { "Breach Charge": 0.85, "Exothermic Charge": 0.95, "Nitro Cell": 1.0, "Impact Grenade": 0.55, "Breaching Hammer": 0.7, "Frag Grenade": 0.5, "KS79 Lifeline": 0.6 };
 
 function cutMaterial(mat, mode) {
@@ -1103,22 +1108,29 @@ function cutMaterial(mat, mode) {
       .replace("#include <project_vertex>", "#include <project_vertex>\n  vCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("void main() {", `uniform highp sampler2D uCuts; uniform int uCutCount; uniform float uTime; uniform int uCutMode;
+uniform vec2 uGridOrigin; uniform vec2 uGridDim; uniform int uGridStart;
 varying vec3 vCutWorld;
 vec4 cutAt(int i) { return texelFetch(uCuts, ivec2(i % ${CUT_W}, i / ${CUT_W}), 0); }
 void applyCuts() {
-  for (int i = 0; i < 1024; i++) {
-    if (i >= uCutCount) break;
-    int b = i * 5;
+  if (uCutCount == 0) return;
+  vec2 g = floor((vCutWorld.xy - uGridOrigin) / ${GRID_CELL.toFixed(1)});
+  if (g.x < 0.0 || g.y < 0.0 || g.x >= uGridDim.x || g.y >= uGridDim.y) return;
+  vec4 cell = cutAt(uGridStart + int(g.y * uGridDim.x + g.x));
+  int c0 = int(cell.x + 0.5), cn = int(cell.y + 0.5);
+  for (int k = 0; k < 1024; k++) {
+    if (k >= cn) break;
+    int b = int(cutAt(c0 + k).x + 0.5) * 5;
     vec4 t0 = cutAt(b);
-    if (uTime < t0.w) break; // sorted by when they open
+    if (uTime < t0.w) break; // each square's cuts are sorted by when they open
+    vec3 d = vCutWorld - t0.xyz;
+    vec4 t4 = cutAt(b + 4);
+    if (dot(d, d) > t4.w * t4.w) continue; // out of the cut's reach
     vec4 t3 = cutAt(b + 3);
     int kind = int(t3.w + 0.5);
     if (uCutMode == 1 && kind == 0) continue;
-    vec3 d = vCutWorld - t0.xyz;
     vec4 t1 = cutAt(b + 1);
     if (kind == 1) { if (dot(d, d) < t1.w * t1.w) discard; continue; }
     vec4 t2 = cutAt(b + 2);
-    vec4 t4 = cutAt(b + 4);
     if (kind == 2) { if (abs(d.x) < t1.w && abs(d.y) < t2.w && abs(d.z) < t4.z) discard; continue; }
     if (abs(dot(d, t3.xyz)) > t2.w) continue;
     float x = dot(d, t1.xyz), y = dot(d, t2.xyz);
@@ -1160,7 +1172,19 @@ function buildCuts() {
   cuts.sort((a, b) => a.t - b.t);
   const list = cuts.slice(0, 1024);
   const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);
-  const texels = list.length * 5 + nDiscs;
+  // how far each cut reaches from its origin, and the squares that covers
+  for (const c of list) c.reach = c.kind === 2 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : Math.hypot(c.r, c.depth);
+  let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (const c of list) { lo = [Math.min(lo[0], c.o.x - c.reach), Math.min(lo[1], c.o.y - c.reach)]; hi = [Math.max(hi[0], c.o.x + c.reach), Math.max(hi[1], c.o.y + c.reach)]; }
+  const dim = list.length ? [0, 1].map((k) => Math.min(256, Math.max(1, Math.ceil((hi[k] - lo[k]) / GRID_CELL)))) : [1, 1];
+  const cells = Array.from({ length: dim[0] * dim[1] }, () => []);
+  list.forEach((c, i) => {
+    const a = [0, 1].map((k) => Math.max(0, Math.floor(([c.o.x, c.o.y][k] - c.reach - lo[k]) / GRID_CELL)));
+    const z = [0, 1].map((k) => Math.min(dim[k] - 1, Math.floor(([c.o.x, c.o.y][k] + c.reach - lo[k]) / GRID_CELL)));
+    for (let y = a[1]; y <= z[1]; y++) for (let x = a[0]; x <= z[0]; x++) cells[y * dim[0] + x].push(i); // in time order
+  });
+  const gridStart = list.length * 5 + nDiscs, listStart = gridStart + cells.length;
+  const texels = listStart + cells.reduce((a, l) => a + l.length, 0);
   const h = Math.max(1, Math.ceil(texels / CUT_W));
   const data = new Float32Array(CUT_W * h * 4);
   let disc = list.length * 5;
@@ -1170,9 +1194,17 @@ function buildCuts() {
     data.set([c.u.x, c.u.y, c.u.z, c.r], b + 4);
     data.set([c.v.x, c.v.y, c.v.z, c.depth], b + 8);
     data.set([c.n.x, c.n.y, c.n.z, c.kind], b + 12);
-    data.set([disc, c.discs.length, c.half || 0, 0], b + 16);
+    data.set([disc, c.discs.length, c.half || 0, c.reach], b + 16);
     for (const d of c.discs) { data.set([d[0], d[1], d[2], 0], disc * 4); disc++; }
   });
+  let at = listStart;
+  cells.forEach((l, j) => {
+    data.set([at, l.length, 0, 0], (gridStart + j) * 4);
+    for (const i of l) { data[at * 4] = i; at++; }
+  });
+  cutUniforms.uGridOrigin.value.set(list.length ? lo[0] : 0, list.length ? lo[1] : 0);
+  cutUniforms.uGridDim.value.set(dim[0], dim[1]);
+  cutUniforms.uGridStart.value = gridStart;
   cutUniforms.uCuts.value.dispose();
   const tex = new THREE.DataTexture(data, CUT_W, h, THREE.RGBAFormat, THREE.FloatType);
   tex.needsUpdate = true;
