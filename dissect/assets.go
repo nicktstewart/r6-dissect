@@ -15,8 +15,8 @@ var operatorAssets = map[uint32]assetInfo{
 	0x17D2F8F3: {"Shock Wire", "Bandit"},
 	0x802D1E3A: {"Signal Disruptor", "Mute"},
 	0x80BC9622: {"Entry Denial Device", "Kapkan"},
-	0xA4F06DF2: {"Razorbloom Shell", "Thorn"},
-	0x192E34C1: {"Thorn gadget", "Thorn"},
+	0xA4F06DF2: {"Barbed Wire", "Thorn"},      // Thorn's wire: one per Barbed Wire deploy (docs/format/actions.md)
+	0x192E34C1: {"Razorbloom Shell", "Thorn"}, // one per shell throw
 	0x668B10BB: {"Kiba Barrier", "Azami"},
 	0xEC57FCA8: {"Kiba Barrier kunai", "Azami"},
 	0x3C4F01B6: {"Banshee", "Melusi"},

@@ -210,6 +210,6 @@ the opening snapshot, or from a pool); where each throw creates its object the m
 Remote Gas Grenade 13 / 15. In the other direction, 2,220 of 2,706 owned objects of 24 gadget types created during
 the round (82 %) fall inside an action of the owner (reinforcements 1,052 / 1,052).
 
-A side finding on `entities`: the objects typed `Razorbloom Shell` are Thorn's barbed wire. Per Thorn round, their
-number equals her Barbed Wire deploys (2 and 2 in most rounds; none when she carries the Deployable Shield), and the
-number of `Thorn gadget` objects equals her Razorbloom Shell throws.
+This also corrected two object names in `entities`: Thorn's asset `A4F06DF2` was typed `Razorbloom Shell` and is her
+barbed wire (per round, its count equals her Barbed Wire deploys: 2 in most rounds, none when she carries the
+Deployable Shield), and `192E34C1`, typed `Thorn gadget`, is the Razorbloom Shell (its count equals her shell throws).
