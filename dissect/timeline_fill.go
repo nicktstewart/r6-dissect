@@ -22,10 +22,8 @@ const fromTimeline = "timeline"
 //
 // It also sets Seconds on feed rows and deaths from the frame time table.
 func (r *Reader) applyTimeline() {
-	if r.Header.MatchType == TeamDeathmatch && len(r.Timeline) > 0 {
-		r.timelineFeed()
-	} else {
-		r.fillFeedKillers()
+	if r.Header.MatchType != TeamDeathmatch {
+		r.fillFeedKillers() // in Team Deathmatch respawnDeaths has replaced the kill feed rows (timelineFeed)
 	}
 	r.fillDownedBy()
 	for i := range r.MatchFeedback {

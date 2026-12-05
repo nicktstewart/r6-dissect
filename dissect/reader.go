@@ -315,8 +315,16 @@ func (r *Reader) Read() (err error) {
 			r.resolveDeaths() // also reads the scoreboard rows
 			r.readLoadouts()
 			r.nameKillWeapons()
+			respawns := r.Header.MatchType == TeamDeathmatch
+			if respawns {
+				// Every death comes from the timeline; health and movement then follow each life.
+				r.readTimeline()
+				r.respawnDeaths()
+			}
 			r.readHealth()
-			r.readTimeline()
+			if !respawns {
+				r.readTimeline()
+			}
 			r.applyTimeline()
 			r.creditKills()
 		} else if r.Header.CodeVersion >= Y11S1 {
