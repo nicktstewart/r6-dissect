@@ -279,11 +279,14 @@ stance at the crossing may lag, or the openings are bigger than the rule.
 | `position`, `direction` | where, and along which direction (a shot's), in the world frame |
 | `source` | the content ID (decimal) of the game's destruction input |
 | `scale` | how much of the input's size this cut used: 1 for grenades and charges, 0.1 to 1 for bullets |
+| `rotation` | the input's frame in the world frame, when it is not the identity: its rows are the input's x, y and z axes. For charges z points out of the wall and y up. Stored in the object's frame and turned by the object's rotation; a reinforcement's cut and the wall's behind it then agree |
 | `type`, `flag` | record fields not yet understood (`type` is a piece index for bullets, `FFFFFFFF` for grenades) |
 | `cutObjects[].collapsed` | when the whole object fell |
 
 The inputs live in the game's files, not in the replay: one resource each (type `95216C40`), holding the
-strength it breaks with, a box's half sizes or a radius, and for bullets how far around the hit fragments break.
+strength it breaks with, a box's half sizes and offset (along the cut's `rotation`) or a radius, for bullets how
+far around the hit fragments break, and how many chunks of what size the hole breaks into (the layout is in
+r6-maps' `src/destruction.rs`).
 [r6-maps](https://github.com/nicktstewart/r6-maps) reads them from the player's own installation and writes them
 into its levels, so the desktop app's 3D view sizes each cut as the game does ([3D view](../3d.md)). Measured on
 Y11S4:
@@ -294,6 +297,10 @@ Y11S4:
 | rifle bullets | fragments within 7 to 17 cm, strength 175 |
 | shotgun pellets | fragments within 20 cm, strength 1850 |
 | a 0.4 m sphere seen only on soft walls | strength 50000 |
+| Exothermic (Thermite) | a box 2.2 m wide, 3.2 m tall and 2.44 m deep, 0.5 m below the charge and 1.08 m into the wall; strength 10000000 |
+
+On a Consulate round, Thermite's cut on the reinforcement and the cuts on the wall behind it share one position
+and, once turned into the world frame, one rotation.
 
 On a Theme Park team deathmatch, 2677 cuts landed on 240 map objects and 44 objects fell. Bullet cuts sit within
 0.3 m of the replay's destruction hits; impact grenade cuts sit on the blast, about 19 ticks after it.

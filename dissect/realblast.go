@@ -42,7 +42,9 @@ type Cut struct {
 	Scale    float32     `json:"scale"`
 	Type     uint32      `json:"type"`
 	Flag     bool        `json:"flag,omitempty"`
-	Rotation *[9]float32 `json:"rotation,omitempty"` // the group's cut rotation when not identity
+	// Rotation is the input's frame in the replay's frame, when it is not the identity: its rows are the input's
+	// x, y and z axes. A box input's half sizes and offset are along these axes.
+	Rotation *[9]float32 `json:"rotation,omitempty"`
 	local    [3]float32
 }
 
@@ -107,8 +109,7 @@ func (r *Reader) readCuts(clock roundClock) {
 				d := quatRotate(f.rot, Vec3{h.dir[0], h.dir[1], h.dir[2]})
 				c := Cut{Time: timeOf(en.Tick), Object: entity, On: f.on, Position: Vec3{p.X + f.pos.X, p.Y + f.pos.Y, p.Z + f.pos.Z},
 					Direction: d, Source: strconv.FormatUint(h.source, 10), Scale: h.scale, Type: h.htype, Flag: h.flag == 1, local: h.pos}
-				if h.hasRot {
-					rot := h.rot
+				if rot, ok := worldRotation(f.rot, h.rot); ok {
 					c.Rotation = &rot
 				}
 				r.Cuts = append(r.Cuts, c)
@@ -150,6 +151,25 @@ func (r *Reader) staticFrames() map[uint64]cutFrame {
 		out[entity] = cutFrame{pos: pos, rot: q, on: "map"}
 	}
 	return out
+}
+
+// worldRotation turns a cut's rotation, whose rows are the input's axes in the object's frame, into the
+// replay's frame. It reports false when the result is the identity.
+func worldRotation(q [4]float32, m [9]float32) ([9]float32, bool) {
+	var out [9]float32
+	maxErr := 0.0
+	for i := 0; i < 3; i++ {
+		a := quatRotate(q, Vec3{m[3*i], m[3*i+1], m[3*i+2]})
+		for k, v := range [3]float32{a.X, a.Y, a.Z} {
+			out[3*i+k] = v
+			want := 0.0
+			if i == k {
+				want = 1
+			}
+			maxErr = math.Max(maxErr, math.Abs(float64(v)-want))
+		}
+	}
+	return out, maxErr >= 1e-4
 }
 
 func finiteVec(v Vec3) bool {
@@ -252,6 +272,9 @@ func decodeRealBlast(p []byte) (realBlastUpdate, bool) {
 					}
 					rot[i] = v
 					maxErr = math.Max(maxErr, math.Abs(float64(v-identity[i])))
+				}
+				if !finite {
+					rot = identity
 				}
 				for k := 0; k < n; k++ {
 					hb := base + k*40

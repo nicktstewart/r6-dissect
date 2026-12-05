@@ -1210,7 +1210,7 @@ void applyCuts() {
       if (chunked(vec2(dot(d, t1.xyz), dot(d, t2.xyz)), vec2(dot(t0.xyz, t1.xyz), dot(t0.xyz, t2.xyz)), r, t4.x)) discard;
       continue;
     }
-    if (kind == 2) { if (abs(d.x) < t1.w && abs(d.y) < t2.w && abs(d.z) < t4.z) discard; continue; }
+    if (kind == 2) { if (abs(dot(d, t1.xyz)) < t1.w && abs(dot(d, t2.xyz)) < t2.w && abs(dot(d, t3.xyz)) < t4.z) discard; continue; } // a box on (u, v, n)
     if (abs(dot(d, t3.xyz)) > t2.w) continue;
     float x = dot(d, t1.xyz), y = dot(d, t2.xyz);
     if (kind == 3) { if (pow(abs(x) / t1.w, t4.y) + pow(abs(y) / t4.x, t4.y) < 1.0) discard; continue; } // an opening
@@ -1253,11 +1253,13 @@ function openingOf(cls, h, width) {
 // The game's own cuts (r6-dissect `cuts`, decoded from the replay's RealBlast records), each sized by the input
 // that made it (r6-maps `inputs`, read from the player's game files):
 // - bullets and pellets break fragments around the hit: a disc of `fragments` times the cut's scale, along the shot;
-// - box inputs cut a box of their half sizes, other inputs a sphere of their radius, both times the scale;
+// - box inputs cut a box of their half sizes on the cut's axes, moved by their offset; other inputs a sphere of
+//   their radius; both times the scale;
 // - inputs weaker than 100 only break glass and barricades, and cuts on furniture and glass are left out;
 // - studs and joists break only under inputs of strength 1000 and more (shotguns, grenades, charges);
 // - an object the replay marks collapsed opens whole: the panel it is, or the panel it lies in.
-// Reinforcements still open by the rules (hard breaches), as their cuts are not matched to the panels yet.
+// Cuts on reinforcements open them (the game makes them only for hard breaches); a hard breach the replay has
+// no cut for still opens by the rules.
 function recordCuts(cuts, r, low) {
   const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
   const byId = new Map(view.panels.map((pn) => [String(pn.entity), pn]));
@@ -1294,18 +1296,21 @@ function recordCuts(cuts, r, low) {
     }
     return pn.max[0] - pn.min[0] < pn.max[1] - pn.min[1] ? X : Y;
   };
+  const reinforced = []; // where the game cut reinforcements
   for (const c of r.cuts) {
-    if (c.on !== "map" || isObject(c.object)) continue;
+    const onReinforcement = /reinforc/i.test(c.on || "");
+    if ((c.on !== "map" && !onReinforcement) || isObject(c.object)) continue;
     const inp = view.inputs[c.source];
     if (!inp) continue;
     const strength = Math.max(...(inp.strength || [0]));
     if (strength < 100) continue;
-    const pn = panelOf(c.object, c.position);
+    if (onReinforcement) reinforced.push(c.position);
+    const pn = onReinforcement ? null : panelOf(c.object, c.position);
     if (pn && (pn.shape === "window" || pn.shape === "decor")) continue;
     const slab = pn ? isSlab(pn) : Math.abs(c.direction.z) > 0.8;
     if (slab && c.position.z <= low) continue; // the ground outside: nothing to break
     const s = c.scale || 1;
-    const flags = (strength >= 1000 ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0);
+    const flags = onReinforcement ? CUT_HARD : (strength >= 1000 ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0);
     const t = c.time.time;
     // chunk size: two grids only, so that holes overlapping on a wall take the same cells and leave no slivers:
     // 4 cm chunks for bullet and pellet holes, 20 cm chunks for blasts (an impact grenade's 0.7 m hole in about 40)
@@ -1316,9 +1321,13 @@ function recordCuts(cuts, r, low) {
       const R = Math.max(inp.fragments * s, inp.radius);
       cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: cellOf(R), discs: [] });
     } else if (inp.box) {
-      const h = inp.box;
-      cuts.push({ t, o: c.position, u: X, v: Y, n: Z, r: Math.max(h[0], h[1]) * s, depth: Math.max(h[2], h[3]) * s, kind: 2,
-        half: Math.max(h[4], h[5]) * s, flags, discs: [] });
+      // a box of the input's half sizes on the cut's axes (the rows of its rotation), moved by the input's offset:
+      // Exothermic's box (2.2 by 3.2 m) sits 0.5 m below the charge and goes 1.08 m into the wall
+      const h = inp.box, off = inp.offset || [0, 0, 0], m = c.rotation;
+      const [ax, ay, az] = m ? [0, 3, 6].map((i) => ({ x: m[i], y: m[i + 1], z: m[i + 2] })) : [X, Y, Z];
+      const o = { x: c.position.x, y: c.position.y, z: c.position.z };
+      for (const [k, a] of [[0, ax], [1, ay], [2, az]]) { o.x += off[k] * s * a.x; o.y += off[k] * s * a.y; o.z += off[k] * s * a.z; }
+      cuts.push({ t, o, u: ax, v: ay, n: az, r: h[0] * s, depth: h[1] * s, kind: 2, half: h[2] * s, flags, discs: [] });
     } else if (inp.radius > 0) {
       // a ball, broken into chunks on the plane of the wall or floor it is on
       const { n, u, v } = plane;
@@ -1337,6 +1346,7 @@ function recordCuts(cuts, r, low) {
   // reinforcements: hard breaches by the rules
   for (const hl of r.holes || []) {
     if (!hl.gadget || !HARD.has(hl.gadget) || !hl.origin || !hl.normal || !hl.opened) continue;
+    if (reinforced.some((p) => Math.hypot(p.x - hl.origin.x, p.y - hl.origin.y, p.z - hl.origin.z) < 2)) continue; // the game's cut is drawn
     const geo = hl.geometry || {}, [width, round] = OPENING[hl.gadget] || [1.0, 3];
     const h = geo.chargeHeight ?? 1.0, op = openingOf(geo.fits || geo.class, h, width);
     if (!op) continue;
