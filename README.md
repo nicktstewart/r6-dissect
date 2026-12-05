@@ -58,6 +58,7 @@ parser can link from Y8S1 to Y9S1 (unchecked against the game; see [season chang
 | `pings` | Yellow and smart pings with the pinger, position and lifetime; spotted enemies (Y11S2+). |
 | `decals` | Bullet holes, blood and blood trails with position, surface normal and wall, floor or ceiling (Y11S2+). |
 | `reloads` | Every reload per player and weapon, with the magazine before and after (Y11S2+). |
+| `weapons`, `shots` | Per player and weapon: loadout slot, attachment and skin ids, class and fire mode (Y11S3+), cycle time, states (drawing, putting away, firing, reloading) and shots fired; every shot with its tick, origin, direction and range ([Weapons](docs/format/weapons.md), Y11S2+). Damage events in `health` and deaths also get the hit's side, damage class and body region; movement samples get the speed (Y11S3+). |
 
 ### Movement
 
@@ -305,7 +306,7 @@ Built on [r6-dissect](https://github.com/redraskal/r6-dissect) by Benjamin Ryan
 ([redraskal](https://github.com/redraskal)), with work by [stnokott](https://github.com/stnokott) and other
 contributors, and reverse engineering by [draguve](https://github.com/draguve) and contributors at
 [draguve/R6-Replays](https://github.com/draguve/R6-Replays). The channel framing, timeline, frame time table, pings, decals,
-postures and reloads follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
+postures, reloads, weapon states, shots and attachments follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
 notes, the map calibration and the viewer are by Nick Stewart ([nicktstewart](https://github.com/nicktstewart)).
 Floor plans: [siegemaps](https://github.com/nicktstewart/siegemaps), based on Sternab's collection.
 

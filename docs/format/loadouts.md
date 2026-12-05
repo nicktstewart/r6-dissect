@@ -94,6 +94,9 @@ Reloads last a median 2.0 s (p10 0.5 s, p90 3.9 s). Shotguns refill one shell at
 several rises. Over all 141 rounds, 249 rises fell outside any reload: 112 on gadget slots, 132 on primaries and 5
 on secondaries; their cause is open.
 
+The weapon entities themselves (states, shots, attachments) are in [Weapons in hand, shots and hits](weapons.md);
+each is matched to its slot through this ammo count.
+
 ## Weapon names
 
 Items are named from the slot they sit in, the operators carrying them there and the magazine size, against the

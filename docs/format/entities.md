@@ -198,6 +198,9 @@ Offsets from the schema hash:
 | u32 hit side (dead) | 56 | 60 |
 | u32 hit zone (dead) | 60 | 64 |
 
+The same table holds the held weapon's class and fire mode, the horizontal speed and the last hit taken (lethal
+or not): see [Weapons](weapons.md#player-table-class-fire-mode-speed-last-hit).
+
 The reference also lists a Y11S2 schema (`93FD52AC`) and five older ones; no table with the Y11S2 hash was found in
 the local Y11S2 rounds, so the parser decodes Y11S3 and Y11S4 only.
 

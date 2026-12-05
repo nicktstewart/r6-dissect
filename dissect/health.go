@@ -176,6 +176,12 @@ type HealthEvent struct {
 	WeaponName string `json:"weaponName,omitempty"`
 	Headshot   bool   `json:"headshot,omitempty"`
 	EndTick    int    `json:"endTick,omitempty"` // merged regeneration (Thunderbird's Kona heals 1 HP per step)
+	// The hit from the victim's animation table (weapons.go: fillHitDetails, damage events, Y11S3 and
+	// Y11S4, with movement), as for deaths: damage class, side, zone code and region.
+	HitDamage string `json:"hitDamage,omitempty"`
+	HitSide   string `json:"hitSide,omitempty"`
+	HitZone   int    `json:"hitZone,omitempty"`
+	HitRegion string `json:"hitRegion,omitempty"`
 }
 
 // HealthDown is a down (DBNO): the player's state entering downed.
