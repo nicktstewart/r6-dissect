@@ -321,7 +321,7 @@ function buildRound() {
     view.mapName = S.mapName;
     view.framed = false;
     setModel(null);
-    loadStoredModel(S.mapName);
+    if (window.R6V_LEVEL) loadDesktopLevel(S.mapName); else loadStoredModel(S.mapName);
   }
   if (!view.framed) frameRound();
   applyFloors();
@@ -680,6 +680,24 @@ async function loadStoredModel(map) {
   } catch (_) { /* no IndexedDB */ }
 }
 
+// The desktop app sets window.R6V_LEVEL(mapName) -> Promise<ArrayBuffer|null>: the level it built from the user's
+// own game install with r6-maps, or null when it has none for this map.
+async function loadDesktopLevel(map) {
+  try {
+    const buf = await window.R6V_LEVEL(map);
+    if (view.mapName !== map) return;
+    if (buf && buf.byteLength) await parseModel(buf, map); else loadStoredModel(map);
+  } catch (e) {
+    setStatus3d(`Could not load the 3D map: ${e.message || e}`);
+  }
+}
+
+function refreshLevel() {
+  if (!S.mapName || !window.R6V_LEVEL) return;
+  setModel(null);
+  loadDesktopLevel(S.mapName);
+}
+
 function parseModel(buf, name) {
   return new Promise((resolve) => {
     new GLTFLoader().parse(buf, "", (gltf) => {
@@ -739,7 +757,7 @@ async function loadModel(buf, name = "model") {
   if (S.mapName) try { await storeModel(S.mapName, buf); } catch (_) { /* storage full: still shown */ }
 }
 
-window.R6V3D = { frame, round, setMode, view, camera, controls, render, loadModel };
+window.R6V3D = { frame, round, setMode, view, camera, controls, render, loadModel, refreshLevel };
 setCamera("orbit");
 let saved = "2d";
 try { saved = localStorage.getItem(MODE_KEY) || "2d"; } catch (_) { /* private mode */ }
