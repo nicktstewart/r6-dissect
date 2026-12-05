@@ -4,7 +4,8 @@ Each player has a health component, a replicated object in the game-events chann
 object. It gives live health, maximum health, boosts, downs, revives and deaths with exact ticks. It does not say
 who dealt a hit. Y11S2+.
 
-Code: `dissect/health.go`.
+Code: `dissect/health.go`. With `-m`, each damage event also gets the hit's damage class, side, zone and body
+region from the victim's animation table ([Last hit](weapons.md#player-table-class-fire-mode-speed-last-hit)).
 
 ## Records
 
