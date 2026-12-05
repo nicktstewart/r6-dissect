@@ -393,3 +393,92 @@ func TestTimelineFeedTeamDeathmatch(t *testing.T) {
 		t.Errorf("first kill = %+v", u)
 	}
 }
+
+// y9s2Timeline mirrors the measured Y9S2 payload shape (SorrowXXX/r6-rec-reverse, MIT,
+// format/timeline_seasons_test.go).
+func y9s2Timeline() []byte {
+	var w tlBuf
+	w.u32(0) // leading word
+	w.u32(2) // kills
+	w.u32(10343)
+	w.u32(1)
+	w.u64(0xf062e8fa)
+	w.u32(3)
+	w.u8(1)
+	w.u32(11194)
+	w.u32(1)
+	w.u64(0xf062e8fa)
+	w.u32(3)
+	w.u8(2)
+	w.u32(3) // phases
+	for _, p := range [][2]uint32{{2, 1}, {6462, 2}, {20889, 3}} {
+		w.u32(p[0])
+		w.u32(p[1])
+	}
+	return w.b
+}
+
+func TestDecodeTimelineY9S2(t *testing.T) {
+	evs, ok := decodeTimelineY9S2(y9s2Timeline())
+	if !ok || len(evs) != 5 {
+		t.Fatalf("decodeTimelineY9S2 = %+v, %v", evs, ok)
+	}
+	if e := evs[1]; e.Kind != tlKill || e.Tick != 11194 || e.Source != 0xf062e8fa || e.Actor.PlayerID != 0 {
+		t.Fatalf("kill = %+v", e)
+	}
+	if e := evs[4]; e.Kind != tlPhase || e.Tick != 20889 || e.Phase != 3 {
+		t.Fatalf("phase = %+v", e)
+	}
+	if evs, ok := decodeTimelineY9S2(make([]byte, 12)); !ok || len(evs) != 0 {
+		t.Fatalf("empty payload = %+v, %v", evs, ok)
+	}
+	full := y9s2Timeline()
+	lead := append([]byte{}, full...)
+	lead[0] = 1
+	for _, p := range [][]byte{lead, full[:0], full[:4], full[:11], full[:20], full[:len(full)-1], append(append([]byte{}, full...), 0)} {
+		if _, ok := decodeTimelineY9S2(p); ok {
+			t.Fatalf("accepted %d bytes", len(p))
+		}
+	}
+	// Before Y11S1 an entry is tried as Y9S2 first; from Y11S1 on, not at all.
+	if evs, ok := decodeTimelineEntry(full, Y9S2); !ok || len(evs) != 5 {
+		t.Fatalf("decodeTimelineEntry(Y9S2) = %+v, %v", evs, ok)
+	}
+	if _, ok := decodeTimelineEntry(full, Y11S2); ok {
+		t.Fatal("a Y11S2 build read a Y9S2 payload")
+	}
+}
+
+// The season layouts must not read each other's payloads.
+func TestTimelineSeasonNegativeControls(t *testing.T) {
+	y9s2 := y9s2Timeline()
+	y11s2 := y11s2Timeline(true)
+	var w tlBuf
+	w.u32(1)
+	w.u32(500)
+	w.u32(1)
+	w.u64(101)
+	w.u64(202)
+	w.u64(303)
+	w.b = append(w.b, make([]byte, 16)...)
+	w.u64(0x516BCC88)
+	w.u8(1)
+	y11s1 := w.b
+	if len(y11s1) != 4+57 {
+		t.Fatalf("Y11S1 payload is %d bytes", len(y11s1))
+	}
+	for name, p := range map[string][]byte{"Y11S1": y11s1, "Y11S2": y11s2} {
+		if _, ok := decodeTimelineY9S2(p); ok {
+			t.Errorf("Y9S2 decoder read a %s payload", name)
+		}
+	}
+	if _, ok := decodeTimelineY11S2(y9s2); ok {
+		t.Error("Y11S2 decoder read a Y9S2 payload")
+	}
+	if _, ok := decodeTimelineY11S3(y9s2); ok {
+		t.Error("Y11S3 decoder read a Y9S2 payload")
+	}
+	if _, ok := decodeTimelineY11S1(y9s2); ok {
+		t.Error("Y11S1 decoder read a Y9S2 payload")
+	}
+}

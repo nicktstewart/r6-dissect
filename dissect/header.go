@@ -387,7 +387,10 @@ func (r *Reader) readHeader() (Header, error) {
 	// Loops until the last property is mapped.
 	currentPlayer := Player{}
 	playerData := false
-	for lastProp := false; !lastProp; {
+	for pairs, lastProp := 0, false; !lastProp; pairs++ {
+		if r.container.version == 4 && pairs == r.container.pairs {
+			break // V4 (Y6S1) pairs end with id, without teamscore1 (container.go)
+		}
 		k, err := r.readHeaderString()
 		if err != nil {
 			return Header{}, err
@@ -467,6 +470,9 @@ func (r *Reader) readHeader() (Header, error) {
 	}
 	if playerData {
 		players = append(players, currentPlayer)
+	}
+	if r.container.version == 4 {
+		v4HeaderProps(props, r.container.label)
 	}
 	h := Header{
 		Teams:      [2]Team{},

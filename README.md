@@ -36,6 +36,10 @@ the output is the upstream r6-dissect JSON (header, players, kill feed and stats
 `timeline` (kills, downs with the downer, revives, plants), Team Deathmatch kills from it, `seconds` on kill feed
 rows and the header's `endTime`.
 
+Older replays: Y7S1 to Y11S1 give the header, kill feed and scoreboard as before, and Y6S1 files (container V4)
+now open with their header. The game's timeline is read from Y9S2, and `-m` gives movement for the players the
+parser can link from Y8S1 to Y9S1 (unchecked against the game; see [season changes](docs/format/seasons.md#y6s1-to-y11s1-containers-entity-records-and-the-timeline)).
+
 ## What `-m` adds
 
 | Field | Contents |
