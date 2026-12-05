@@ -124,6 +124,10 @@ canvas.dragging { cursor: grabbing; }
 .lg.dia { transform: rotate(45deg); background: var(--def); width: 7px; height: 7px; }
 .lg.drone { border-radius: 50%; border: 1.5px solid var(--atk); }
 .lg.kl { height: 0; width: 14px; border-top: 2px dashed var(--atk); }
+.lg.shot { height: 0; width: 14px; border-top: 2px solid #ffd27a; }
+.lg.boom { width: 10px; height: 10px; border-radius: 50%; background: #ff6a2b; }
+.card .doing { color: var(--fg, #ddd); font-style: italic; margin: 2px 0; }
+.ev-gadget { opacity: .85; }
 .round-info { border-bottom: 1px solid var(--line); padding: 6px 0 10px; display: grid; gap: 3px; font-size: 13px; }
 .round-info[hidden] { display: none; }
 .ri-head { font-weight: 600; font-size: 14px; }

@@ -25,7 +25,13 @@ const WIN_LABELS = {
   KilledOpponents: "eliminated the other team", Time: "ran out the clock", DefusedBomb: "the defuser went off",
   DisabledDefuser: "disabled the defuser",
 };
-const LAYER_IDS = ["trails", "aim", "names", "others", "killLines", "pings", "gadgets", "fortify", "bullets", "blood", "heatmap"];
+const LAYER_IDS = ["trails", "aim", "names", "others", "killLines", "shots", "effects", "sounds", "pings", "gadgets", "fortify", "bullets", "blood", "heatmap"];
+const SHOT_SECONDS = 0.25;
+const EFFECT_SECONDS = 1.5;
+const SOUND_SECONDS = 0.6;
+const GADGET_ACTIONS = new Set(["throw", "deploy", "drone", "ability", "reinforce"]);
+const ACTION_LABELS = { throw: "threw", deploy: "deployed", drone: "launched", ability: "used", reinforce: "reinforced" };
+const SOUND_COLORS = { actor: "#e6e6e6", weapon: "#ff5a4f", hit_feedback: "#ffb03b", gadget_ambient: "#b48cff", actor_voice: "#7fd6ff" };
 const FORTIFY_TYPES = new Set(["reinforcement", "barricade", "hatch cover", "hatch reinforcement"]);
 const imageCache = new Map();
 
@@ -464,6 +470,10 @@ function buildEvents(round, tickTime) {
   for (const e of round.timeline || []) {
     if (e.type === "down" || e.type === "revive") ev.push({ kind: e.type, t: tickTime(e.tick), actor: e.actor || "", target: e.target || "" });
   }
+  for (const a of round.actions || []) {
+    if (!GADGET_ACTIONS.has(a.action) || !a.start) continue;
+    ev.push({ kind: "gadget", sub: a.action, t: a.start.time, actor: nm(a.username ?? ""), item: a.action === "reinforce" ? "" : a.item || (a.itemId ? `item ${a.itemId}` : "") });
+  }
   for (const a of round.defuserActions || []) {
     if (!a.completed) continue;
     ev.push({ kind: "defuser", sub: a.kind, t: a.end.time, actor: a.player || "", position: a.position });
@@ -517,6 +527,21 @@ async function showRound(round, name) {
     .map((d) => ({ t: d.time, type: d.type, pos: d.position, surface: d.surface || "" })).sort((a, b) => a.t - b.t);
   state.gadgets = buildGadgets(round);
   state.heat = null;
+  state.shots = (round.shots || []).filter((q) => q.origin && q.direction)
+    .map((q) => ({ t: q.time, player: nm(q.username ?? ""), o: q.origin, d: q.direction, r: Math.min(q.range || 50, 80), weapon: q.weaponName || "" }))
+    .sort((a, b) => a.t - b.t);
+  state.effects = (round.effects || []).filter((e) => e.position && (e.kind === "explosion" || e.kind === "breach"))
+    .map((e) => ({ t: tickTime(e.tick), name: e.name || e.class, kind: e.kind, player: e.player || "", pos: e.position }))
+    .sort((a, b) => a.t - b.t);
+  // sounds are arrays: [tick, end, category, id, player, x, y, z, material, weapon, event] (docs/format/sounds.md)
+  state.sounds = (round.sounds || []).filter((a) => a[5] != null && SOUND_COLORS[a[2]])
+    .map((a) => ({ t: tickTime(a[0]), cat: a[2], player: a[4] || "", pos: { x: a[5], y: a[6], z: a[7] }, material: a[8] || "", weapon: a[9] || "" }))
+    .sort((a, b) => a.t - b.t);
+  for (const p of state.players) {
+    p.actions = (round.actions || []).filter((a) => nm(a.username ?? "") === p.name && a.start)
+      .map((a) => ({ action: a.action, item: a.item || "", t0: a.start.time, t1: a.end ? a.end.time : Infinity, steps: (a.steps || []).map((x) => ({ step: x.step, t: x.time })), source: a.source || "" }));
+    p.shotTimes = state.shots.filter((q) => q.player === p.name).map((q) => q.t);
+  }
 
   const all = state.players.filter((p) => p.samples.length).flatMap((p) => [p.samples[0].time, p.samples[p.samples.length - 1].time]);
   state.tMin = Math.min(...all);
@@ -540,6 +565,9 @@ async function showRound(round, name) {
   for (const d of state.decals) d.floor = floorOf(d.pos.z);
   for (const p of state.pings) p.floor = floorOf(p.pos.z);
   for (const g of state.gadgets) g.floor = floorOf(g.pos.z);
+  for (const e of state.effects) e.floor = floorOf(e.pos.z);
+  for (const q of state.sounds) q.floor = floorOf(q.pos.z);
+  for (const q of state.shots) q.floor = floorOf(q.o.z);
   state.floor = busiestFloor();
 
   $("drop").classList.add("hidden");
@@ -827,6 +855,87 @@ function drawKillLines(floor, px) {
   }
 }
 
+// firstAfter returns the index of the first item of a time-sorted list at or after t.
+function firstAfter(list, t) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (list[m].t < t) lo = m + 1; else hi = m; }
+  return lo;
+}
+
+// drawShots draws each shot's trace for a moment: from the muzzle along its direction to its range.
+function drawShots(floor, px) {
+  for (let i = firstAfter(state.shots, state.t - SHOT_SECONDS); i < state.shots.length; i++) {
+    const q = state.shots[i];
+    if (q.t > state.t) break;
+    if (q.floor !== state.floor) continue;
+    const p = state.byName.get(q.player);
+    const [x1, y1] = worldToImage(floor, q.o.x, q.o.y);
+    const [x2, y2] = worldToImage(floor, q.o.x + q.d.x * q.r, q.o.y + q.d.y * q.r);
+    const g = ctx.createLinearGradient(x1, y1, x2, y2);
+    const c = p ? p.color : "#ffd27a";
+    g.addColorStop(0, c); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.globalAlpha = 1 - (state.t - q.t) / SHOT_SECONDS;
+    ctx.strokeStyle = g; ctx.lineWidth = 1.6 * px;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// drawEffects draws explosions and breaches from the FX channel as an expanding burst.
+function drawEffects(floor, px) {
+  for (let i = firstAfter(state.effects, state.t - EFFECT_SECONDS); i < state.effects.length; i++) {
+    const e = state.effects[i];
+    if (e.t > state.t) break;
+    if (e.floor !== state.floor) continue;
+    const age = (state.t - e.t) / EFFECT_SECONDS;
+    const [x, y] = worldToImage(floor, e.pos.x, e.pos.y);
+    const ppm = Math.hypot(floor.matrix ? floor.matrix[0][0] : 20, floor.matrix ? floor.matrix[1][0] : 0) || 20;
+    const r = (0.5 + 2.5 * Math.sqrt(age)) * ppm;
+    ctx.globalAlpha = 0.55 * (1 - age);
+    ctx.fillStyle = e.kind === "breach" ? "#ffcf4a" : "#ff6a2b";
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1 - age; ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5 * px; ctx.stroke();
+    ctx.globalAlpha = 1;
+    hit(x, y, Math.max(r, 8 * px), `${esc(e.name)} <span class="m">${e.kind}</span>${e.player ? ` · ${nameHTML(e.player)}` : ""}<br><span class="m">${fmtT(e.t)}</span>`);
+  }
+}
+
+// drawSounds draws a ripple where each footstep, gunshot, hit or voice line was heard.
+function drawSounds(floor, px) {
+  for (let i = firstAfter(state.sounds, state.t - SOUND_SECONDS); i < state.sounds.length; i++) {
+    const q = state.sounds[i];
+    if (q.t > state.t) break;
+    if (q.floor !== state.floor) continue;
+    const age = (state.t - q.t) / SOUND_SECONDS;
+    const [x, y] = worldToImage(floor, q.pos.x, q.pos.y);
+    ctx.globalAlpha = 0.8 * (1 - age);
+    ctx.strokeStyle = SOUND_COLORS[q.cat]; ctx.lineWidth = 1.2 * px;
+    ctx.beginPath(); ctx.arc(x, y, (3 + age * (q.cat === "weapon" ? 26 : 12)) * px, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// actionAt returns what the player is doing with an item at t (the latest action that has started and not ended).
+function actionAt(p, t, kinds) {
+  let best = null;
+  for (const a of p.actions || []) {
+    if (a.t0 > t) break;
+    if (t <= a.t1 && (!kinds || kinds.has(a.action))) best = a;
+  }
+  return best;
+}
+const HAND_ACTIONS = new Set(["throw", "deploy", "drone", "ability", "reinforce", "plant", "pickup"]);
+const VIEW_ACTIONS = new Set(["observe", "spectate"]);
+
+function actionText(a, t) {
+  if (!a) return "";
+  if (a.action === "observe") return "watching through a drone or camera";
+  if (a.action === "spectate") return "spectating a teammate";
+  const step = a.steps.filter((x) => x.t <= t).pop();
+  const verb = { throw: "throwing", deploy: "deploying", drone: "droning", ability: "using", reinforce: "reinforcing", plant: "planting", pickup: "picking up" }[a.action] || a.action;
+  return `${verb}${a.item && a.action !== "reinforce" ? ` ${a.item}` : ""}${step && typeof step.step === "string" ? ` (${step.step.replace("_", " ")})` : ""}`;
+}
+
 function drawPings(floor, px) {
   for (const p of state.pings) {
     const age = state.t - p.t;
@@ -972,6 +1081,8 @@ function playerTip(p, st, s) {
       st.reload ? `reloading ${st.reload.weapon}` : ""].filter(Boolean);
     if (doing.length) bits.push(esc(doing.join(" · ")));
   }
+  const act = actionText(actionAt(p, state.t, VIEW_ACTIONS) || (s.dead ? null : actionAt(p, state.t, HAND_ACTIONS)), state.t);
+  if (act) bits.push(esc(act));
   return `${nameHTML(p.name)}${p.op ? ` · ${esc(p.op)}` : ""}<br><span class="m">${bits.join("<br>")}</span>`;
 }
 
@@ -993,7 +1104,10 @@ function draw() {
   drawDecals(floor, px, o);
   drawGadgets(floor, px, o);
   drawDefuser(floor, px);
+  if (o.sounds) drawSounds(floor, px);
+  if (o.effects) drawEffects(floor, px);
   if (o.killLines) drawKillLines(floor, px);
+  if (o.shots) drawShots(floor, px);
   if (o.pings) drawPings(floor, px);
   drawPlayers(floor, px, o);
   updateClock();
@@ -1182,7 +1296,11 @@ function updateCard() {
   const kills = state.events.filter((e) => e.kind === "kill" && e.actor === p.name && e.t <= t);
   const taken = p.damage.filter((d) => d.t <= t).reduce((a, d) => a + (d.amount || 0), 0);
   const reloads = p.reloads.filter((r) => r.t0 <= t).length;
-  rows.push(`<div class="m">${kills.length} kill${kills.length === 1 ? "" : "s"} · ${Math.round(taken)} damage taken · ${reloads} reload${reloads === 1 ? "" : "s"}</div>`);
+  const act = actionText(actionAt(p, t, VIEW_ACTIONS) || (st.dead ? null : actionAt(p, t, HAND_ACTIONS)), t);
+  if (act) rows.push(`<div class="doing">${esc(act[0].toUpperCase() + act.slice(1))}</div>`);
+  const shots = p.shotTimes ? firstAfter(p.shotTimes.map((x) => ({ t: x })), t + 1e-6) : 0;
+  const used = (p.actions || []).filter((a) => GADGET_ACTIONS.has(a.action) && a.t0 <= t).length;
+  rows.push(`<div class="m">${kills.length} kill${kills.length === 1 ? "" : "s"} · ${shots} shot${shots === 1 ? "" : "s"} · ${Math.round(taken)} damage taken · ${reloads} reload${reloads === 1 ? "" : "s"} · ${used} gadget use${used === 1 ? "" : "s"}</div>`);
   if (p.board) {
     const e = p.board.end;
     rows.push(`<div class="m">Round end: ${e.kills} K · ${e.deaths} D · ${e.assists} A · ${e.score} score (match totals)</div>`);
@@ -1190,7 +1308,7 @@ function updateCard() {
   for (const k of kills) rows.push(`<div class="ck">${fmtT(k.t)} ▸ ${nameHTML(k.target)}${k.weapon ? ` · ${esc(k.weapon)}` : ""}${k.headshot ? " · HS" : ""}</div>`);
   if (p.death && st.dead) {
     const k = state.events.find((e) => e.kind === "kill" && e.target === p.name);
-    rows.push(`<div class="ck">Killed ${k && k.actor ? `by ${nameHTML(k.actor)}` : ""}${k && k.weapon ? ` · ${esc(k.weapon)}` : ""}${p.death.hitSide ? ` · hit from the ${esc(p.death.hitSide)}` : ""}</div>`);
+    rows.push(`<div class="ck">Killed ${k && k.actor ? `by ${nameHTML(k.actor)}` : ""}${k && k.weapon ? ` · ${esc(k.weapon)}` : ""}${p.death.hitRegion ? ` · ${esc(p.death.hitRegion)}` : ""}${p.death.hitSide ? ` · hit from the ${esc(p.death.hitSide)}` : ""}</div>`);
   }
   el.innerHTML = rows.join("");
   el.hidden = false;
@@ -1209,6 +1327,7 @@ function eventHTML(e) {
     case "down": return e.actor === e.target || !e.actor ? `${nameHTML(e.target)} <span class="m">went down${e.actor ? " (self)" : ""}</span>`
       : `${nameHTML(e.actor)} <span class="ico">↓</span> ${nameHTML(e.target)} <span class="m">downed</span>`;
     case "revive": return `${nameHTML(e.actor)} <span class="ico">✚</span> ${nameHTML(e.target)} <span class="m">revived</span>`;
+    case "gadget": return `${nameHTML(e.actor)} <span class="m">${ACTION_LABELS[e.sub] || esc(e.sub)}</span>${e.item ? ` ${esc(e.item)}` : ""}`;
     case "defuser": return `${e.actor ? nameHTML(e.actor) + " " : ""}<span class="tag ${e.sub === "plant" ? "pl" : "df"}">${e.sub === "plant" ? "planted" : "disabled"}</span>`;
   }
   return "";
@@ -1257,6 +1376,7 @@ function renderMarks() {
   // action start
   if (state.tMin < 0 && state.tMax > 0) mark(0, "start", "Action phase");
   for (const e of state.events) {
+    if (e.kind === "gadget") continue; // too many for the timeline; they are in the feed
     const tc = e.kind === "kill" && e.actor ? `kill ${state.byName.get(e.actor) ? state.byName.get(e.actor).team.toLowerCase() : ""}` : e.kind === "defuser" ? e.sub : e.kind;
     mark(e.t, tc, e.kind === "kill" ? `${e.actor || "?"} ▸ ${e.target}` : e.kind);
   }
@@ -1266,7 +1386,8 @@ function renderLegend() {
   const el = $("legend");
   el.innerHTML = `<span><i class="lg dot"></i>player (size: stance)</span><span><i class="lg ring"></i>downed</span>` +
     `<span><i class="lg pin"></i>ping</span><span><i class="lg dia"></i>gadget</span><span><i class="lg drone"></i>drone</span>` +
-    `<span><i class="lg kl"></i>kill</span>`;
+    `<span><i class="lg kl"></i>kill</span>` +
+    (state.shots.length ? `<span><i class="lg shot"></i>shot</span>` : "") + (state.effects.length ? `<span><i class="lg boom"></i>explosion</span>` : "");
   el.hidden = false;
 }
 

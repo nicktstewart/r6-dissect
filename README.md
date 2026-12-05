@@ -124,13 +124,14 @@ winner, how they won, site and opening kill.
 
 It draws each player with team colour, aim line (longer while aiming down sights, with a tick on the leaning
 side), stance (dot size), health ring, reload arc, downed and dead markers, name and operator, with 5-second
-trails. Map layers add kill lines from killer to victim, pings, gadgets and moving drones with their owners,
-plant and disable spots, blood, and optionally bullet holes, reinforcements and a whole-round heatmap (of the
+trails. Map layers add kill lines from killer to victim, shot traces, explosions and breaches, pings, gadgets and moving drones with their owners,
+plant and disable spots, blood, and optionally bullet holes, reinforcements, sound ripples (footsteps, gunfire, hits) and a whole-round heatmap (of the
 followed player, or everyone); hover any of them for details.
 The side panel shows the round (mode, site, winner and how they won, bans), each player's health, state and
-kills so far, a card for the followed player (loadout, damage taken, reloads, kills, how they died) and an
+kills so far, a card for the followed player (loadout, what they have in hand or are watching, shots, damage taken, reloads,
+gadget uses, kills, how they died) and an
 event feed of kills (weapon, headshot, team kill), downs, revives and defuser completions, also marked on the
-timeline. Space plays and pauses, arrow keys step one second, `,` and `.` a tenth, 1 to 9 switch floors, the
+timeline, and optionally gadget throws, deploys, drone launches, abilities and reinforcements. Space plays and pauses, arrow keys step one second, `,` and `.` a tenth, 1 to 9 switch floors, the
 wheel zooms and dragging pans. Click a player (in the list or on the map) to follow their floor, or an event
 to jump to it. Team Deathmatch rounds follow every life: players respawn, and their trails break between lives.
 Without the WebAssembly build it still opens JSON exports from the CLI. `?round=<url>`
