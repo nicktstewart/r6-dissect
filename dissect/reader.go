@@ -77,7 +77,14 @@ type Reader struct {
 
 	channels       []channelSection // body framing (channels.go), computed on first use
 	channelsFramed bool
-	frames         frameTable // the container's frame time table (frametime.go)
+	frames         frameTable      // the container's frame time table (frametime.go)
+	container      containerInfo   // the container prefix (container.go)
+	openings       []streamOpening // single-stream containers: the opening payloads (container.go)
+
+	// ContainerErr is set when the file's container (its prefix, stream tables or channel framing) did not
+	// parse; the replay then reads without what the container gives (channels, frame times). See
+	// container.go.
+	ContainerErr error `json:"-"`
 }
 
 // viewSample is a player's position, view and stance at a character update, also when only the view
@@ -165,6 +172,7 @@ func (r *Reader) readChunkedData(genericReader io.Reader) error {
 	if err != nil {
 		return err
 	}
+	r.readContainerInfo(temp)
 	r.applyFrameTable(temp)
 	log.Debug().Msg("decompressing data")
 	zstdMagic := []byte{0x28, 0xB5, 0x2F, 0xFD}
@@ -224,13 +232,18 @@ func (r *Reader) readNonChunkedData(genericReader io.Reader) error {
 		return err
 	}
 	r.b = decompressed
+	r.readContainerInfo(r.b)
 	if err = r.readHeaderMagic(); err != nil {
 		return err
+	}
+	if r.container.version == 4 {
+		r.offset = r.container.pairsStart
 	}
 	h, err := r.readHeader()
 	r.Header = h
 	if err == nil {
 		r.applyFrameTable(r.b)
+		r.applySingleStream(r.b)
 	}
 	return err
 }
@@ -309,7 +322,7 @@ func (r *Reader) Read() (err error) {
 		}
 	}
 	r.finalizeBans()
-	r.resolveSubstitutes() // after the body's player records, which add substitutes
+	r.resolveSubstitutes()      // after the body's player records, which add substitutes
 	r.Header.resolveTeamRoles() // also when fewer than 10 player records were read
 	if !r.readPartial {
 		if r.Header.CodeVersion >= Y11S2 {
@@ -328,12 +341,16 @@ func (r *Reader) Read() (err error) {
 			}
 			r.applyTimeline()
 			r.creditKills()
-		} else if r.Header.CodeVersion >= Y11S1 {
-			r.readTimeline() // Y11S1 layout; not checked on replays
+		} else if r.Header.CodeVersion >= Y9S2 {
+			r.readTimeline() // Y9S2 and Y11S1 layouts; not checked on replays
 		}
 		r.roundEnd()
 		if r.ReadMovement {
+			widened := r.widenEntityRecords() // before Y10: u16 record headers (entities_u16.go)
 			r.readMovement()
+			if widened {
+				r.Entities = nil // the spawn records of these builds have another layout (entities_u16.go)
+			}
 			if r.Research {
 				r.readTrace()
 			}

@@ -121,7 +121,10 @@ func walkChannels(b []byte, p, count int) ([]channelSection, int, bool) {
 func (r *Reader) channel(h uint32) []ChannelEntry {
 	if !r.channelsFramed {
 		r.channelsFramed = true
-		r.channels, _ = frameChannels(r.b)
+		var ok bool
+		if r.channels, ok = frameChannels(r.b); !ok && r.container.version == 8 {
+			r.setContainerErr(containerErr("the body does not frame as prelude and channel blocks"))
+		}
 	}
 	var out []ChannelEntry
 	for _, s := range r.channels {

@@ -14,7 +14,8 @@ import (
 //
 // The layouts per season were found by Zaesho in an open pull request to SorrowXXX/r6-rec-reverse
 // (MIT; format/channels.go: DecodeTimelineY11S1, DecodeTimelineY11S2, DecodeTimelineY11S3). They are
-// reimplemented here. See docs/format/timeline.md.
+// reimplemented here; the Y9S2 layout is from SorrowXXX/r6-rec-reverse#20 (MIT). See
+// docs/format/timeline.md.
 
 // timelineSeat is the 20-byte participant of Y11S2+ events: [u64 player ID][u64 image][u32 side].
 type timelineSeat struct {
@@ -243,9 +244,50 @@ func decodeTimelineY11S1(b []byte) (events []timelineEvent, ok bool) {
 	return events, true
 }
 
+// decodeTimelineY9S2 reads the Y9S2 layout (measured on code 8365666), two u32-counted lists after a
+// leading zero word:
+//
+//	[u32 0]
+//	[u32 n] kills   n x [u32 tick][u32 kind][u64 killer ref][u32 side][u8 ordinal]   21 B
+//	[u32 n] phases  n x [u32 tick][u32 phase]                                        8 B
+//
+// The killer ref is a per-round entity reference, not a player ID, and there is no victim or weapon, so
+// kills carry only their tick. Kind is 1 on every record seen. Phases are 1 round start, 2 action phase
+// start, 3 round end (not the Y11 codes, where 3 starts the action phase). A non-zero leading word would
+// head a list of unknown size and is rejected. From SorrowXXX/r6-rec-reverse#20 (MIT, format/channels.go:
+// DecodeTimelineY9S2), reimplemented here.
+func decodeTimelineY9S2(b []byte) (events []timelineEvent, ok bool) {
+	c := &tlCursor{b: b}
+	if c.u32() != 0 || c.bad {
+		return nil, false
+	}
+	n := c.count(21)
+	for i := 0; i < n && !c.bad; i++ {
+		ev := timelineEvent{Kind: tlKill, Tick: c.u32()}
+		c.u32()             // kind, 1
+		ev.Source = c.u64() // killer ref
+		c.u32()             // side
+		c.u8()              // the killer's kill count in the round
+		events = append(events, ev)
+	}
+	n = c.count(8)
+	for i := 0; i < n && !c.bad; i++ {
+		events = append(events, timelineEvent{Kind: tlPhase, Tick: c.u32(), Phase: c.u32()})
+	}
+	if c.bad || c.p != len(b) {
+		return nil, false
+	}
+	return events, true
+}
+
 // decodeTimelineEntry reads one entry's payload in the first layout that reads it exactly: Y11S3+,
-// then Y11S2, then (before Y11S2 builds only) Y11S1.
+// then Y11S2, then (before Y11S2 builds only) Y11S1. Before Y11S1 the Y9S2 layout is tried first.
 func decodeTimelineEntry(b []byte, code int) ([]timelineEvent, bool) {
+	if code < Y11S1 {
+		if ev, ok := decodeTimelineY9S2(b); ok {
+			return ev, true
+		}
+	}
 	if ev, ok := decodeTimelineY11S3(b); ok {
 		return ev, true
 	}
