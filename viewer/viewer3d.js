@@ -658,6 +658,14 @@ function updateFigure(fig, t, o, clipZ) {
 
 // ---------- per frame ----------
 
+// levelClip: with a level, only the top-down camera cuts away the floors over the shown one. The free, follow
+// and eyes cameras can be placed where other floors are not in the way, so they draw the whole building, ceilings
+// and skylights included. Without a level the floor plans' walls are always cut at the shown floor.
+function levelClip() {
+  if (!view.model) return view.clipZ;
+  return view.camera === "top" ? view.clipZ : 1e6;
+}
+
 function shownFloorClip() {
   const i = S.floor;
   const f = S.floors[i];
@@ -835,7 +843,7 @@ function tick(now) {
     dirty = false;
     // inside the shown floor (follow, eyes, or flying through a room) the ceiling and skylights stay: only a camera
     // above the floor needs the levels over it cut away
-    clip.constant = camera.position.z < view.clipZ - 0.1 ? 1e6 : view.clipZ;
+    clip.constant = levelClip();
     renderer.render(scene, camera);
     placeLabels(optsNow());
   }
@@ -997,6 +1005,10 @@ function parseModel(buf, name) {
       root.traverse((o) => {
         if (!o.isMesh) return;
         const part = partOf(o);
+        // Destructible floors are steel joists on an untextured plate; the boards over them, where players stand,
+        // are made by the game like a soft wall's plaster. The plate's top lifted 8 cm stands for them (Kafe 3F:
+        // plate 8.71 m, joist tops 8.75 m, feet 8.80 m). glTF is Y up, so up is +y here.
+        if (part === "plate" && /ground/.test(o.name.toLowerCase())) o.geometry.translate(0, PLATE_LIFT, 0);
         if (!mats.has(part)) mats.set(part, levelMaterial(part));
         o.material = mats.get(part);
         if (part === "window") o.renderOrder = 5; // glass after the solid level
@@ -1070,14 +1082,16 @@ function partOf(o) {
   return "structure";
 }
 
-const PART_COLORS = { soft: 0xb57a45, hatch: 0xe3c34a, window: 0xa9d4ee, object: 0x9a8a78, plate: 0x67707b, ground: 0x7a838e, structure: 0xa6aeb8 };
+const PLATE_LIFT = 0.08;
+const PART_COLORS = { soft: 0xb57a45, hatch: 0xe3c34a, window: 0xa9d4ee, object: 0x9a8a78, plate: 0x7d8691, ground: 0x7a838e, structure: 0xa6aeb8 };
 
 // levelMaterial: soft walls and hatches can be cut open by the round's holes and blasts; glass is see-through
 function levelMaterial(part) {
   const color = PART_COLORS[part] ?? PART_COLORS.structure;
   if (part === "window") return new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
   const m = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
-  if (part === "soft" || part === "hatch") cutMaterial(m, 0);
+  if (part === "soft" || part === "hatch") cutMaterial(m, 2); // studs and joists: only what breaks them
+  if (part === "plate") cutMaterial(m, 3); // the boards of floors over joists
   return m;
 }
 
@@ -1098,7 +1112,6 @@ const cutUniforms = {
   uGridStart: { value: 0 },
 };
 const GRID_CELL = 4;
-const BLAST_RADIUS = { "Breach Charge": 0.85, "Exothermic Charge": 0.95, "Nitro Cell": 1.0, "Impact Grenade": 0.55, "Breaching Hammer": 0.7, "Frag Grenade": 0.5, "KS79 Lifeline": 0.6 };
 
 function cutMaterial(mat, mode) {
   mat.onBeforeCompile = (sh) => {
@@ -1126,14 +1139,19 @@ void applyCuts() {
     vec4 t4 = cutAt(b + 4);
     if (dot(d, d) > t4.w * t4.w) continue; // out of the cut's reach
     vec4 t3 = cutAt(b + 3);
-    int kind = int(t3.w + 0.5);
-    if (uCutMode == 1 && kind == 0) continue;
+    int kf = int(t3.w + 0.5), kind = kf % 16, flags = kf / 16;
+    // what a cut opens: wall and floor faces take every cut; studs and joists (mode 2) only breaking ones; a
+    // reinforcement (mode 1) only hard breaches; floor boards over joists (mode 3) only cuts on a floor
+    if (uCutMode == 1 && (flags & 2) == 0) continue;
+    if (uCutMode == 2 && (flags & 1) == 0) continue;
+    if (uCutMode == 3 && (flags & 4) == 0) continue;
     vec4 t1 = cutAt(b + 1);
     if (kind == 1) { if (dot(d, d) < t1.w * t1.w) discard; continue; }
     vec4 t2 = cutAt(b + 2);
     if (kind == 2) { if (abs(d.x) < t1.w && abs(d.y) < t2.w && abs(d.z) < t4.z) discard; continue; }
     if (abs(dot(d, t3.xyz)) > t2.w) continue;
     float x = dot(d, t1.xyz), y = dot(d, t2.xyz);
+    if (kind == 3) { if (pow(abs(x) / t1.w, t4.y) + pow(abs(y) / t4.x, t4.y) < 1.0) discard; continue; } // an opening
     if (x * x + y * y > t1.w * t1.w) continue;
     int s0 = int(t4.x + 0.5), n = int(t4.y + 0.5);
     for (int j = 0; j < 256; j++) { if (j >= n) break; vec4 c = cutAt(s0 + j); vec2 q = vec2(x, y) - c.xy; if (dot(q, q) < c.z * c.z) discard; }
@@ -1145,35 +1163,98 @@ void main() {`)
   mat.customProgramCacheKey = () => `cut${mode}`;
 }
 
+// Openings by gadget: width across the wall, and the shape's roundness (2 an ellipse, higher squarer). Grenades
+// blow round holes, charges and tools square ones. Heights come from the parser's class of the opening.
+const OPENING = {
+  "Impact Grenade": [1.1, 2.5], "KS79 Lifeline": [1.1, 2.5], "Nitro Cell": [1.2, 2.5], "Frag Grenade": [0.8, 2],
+  "Breach Charge": [1.15, 5], "Hard Breach Charge": [1.2, 5], "Exothermic Charge": [1.4, 6], "Breaching Round": [1.1, 4],
+  "Breaching Hammer": [1.0, 3], "X-KAIROS": [1.2, 4], "S.E.L.M.A.": [1.1, 4], "RCE-Ratero": [1.0, 3],
+};
+const HARD = new Set(["Hard Breach Charge", "Exothermic Charge", "X-KAIROS", "S.E.L.M.A."]);
+// a blast's sphere where no opening was recorded (a floor, a grenade in the open): radius in metres
+const BLAST_RADIUS = { "Impact Grenade": 0.75, "KS79 Lifeline": 0.75, "Nitro Cell": 0.9, "Frag Grenade": 0.4, "Breach Charge": 0.9,
+  "Hard Breach Charge": 0.9, "Exothermic Charge": 1.0, "Breaching Hammer": 0.6, "Claymore": 0.45, "Cluster Charge": 0.5, "Breaching Round": 0.7 };
+const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4;
+
+// opening: a wall opening from the parser's class: [bottom, top] above the floor, and width
+function openingOf(cls, h, width) {
+  switch (cls) {
+    case "walkable": return [-0.05, 1.95, width];
+    case "crouchWalkable": return [-0.05, 1.2, width];
+    case "vaultable": { const sill = Math.min(1.35, Math.max(0.3, h - 0.55)); return [sill, sill + 1.15, width]; }
+    case "foot": return [-0.05, 0.55, Math.min(width, 0.75)];
+    case "crouch": case "head": return [h - 0.3, h + 0.3, 0.6]; // a peek hole at its height
+    default: return null;
+  }
+}
+
 function buildCuts() {
-  const cuts = []; // {t, o, u, v, n, r, depth, kind, discs, half}
+  const cuts = []; // {t, o, u, v, n, r, depth, kind, flags, discs, half, b, p}
   const r = S.round;
+  // the lowest ground players stood on: floor hits within 1 m of it are on the ground, which does not break
+  const zs = [];
+  for (const p of S.players) for (let k = 0; k < p.samples.length; k += 10) zs.push(p.samples[k].z);
+  zs.sort((a, b) => a - b);
+  const low = (zs.length ? zs[Math.floor(zs.length * 0.02)] : 0) + 1;
+  const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
   if (view.model && r) {
+    const opened = []; // blasts that have an opening, by time and place
     for (const hl of r.holes || []) {
-      if (!hl.origin || !hl.u || !hl.v || !hl.normal || !hl.opened || !(hl.discs || []).length) continue;
+      if (!hl.origin || !hl.normal || !hl.opened) continue;
+      const slab = hl.surface === "floor" || hl.surface === "ceiling";
+      const geo = hl.geometry || {};
+      if (hl.gadget) {
+        const [width, round] = OPENING[hl.gadget] || [1.0, 3];
+        const flags = (geo.studsBroken !== false ? CUT_STUDS : 0) | (HARD.has(hl.gadget) ? CUT_HARD : 0);
+        if (slab) {
+          if (hl.origin.z > low) cuts.push({ t: hl.opened.time, o: hl.origin, u: X, v: Y, n: Z, r: width * 0.7, depth: 0.6, kind: 1, flags: CUT_SLAB | (flags & CUT_HARD), discs: [] });
+        } else {
+          const h = geo.chargeHeight ?? 1.0;
+          const op = openingOf(geo.fits || geo.class, h, width);
+          if (!op) continue;
+          const floor = hl.origin.z - h, mid = floor + (op[0] + op[1]) / 2;
+          const u = hl.u || { x: -hl.normal.y, y: hl.normal.x, z: 0 };
+          cuts.push({ t: hl.opened.time, o: { x: hl.origin.x, y: hl.origin.y, z: mid }, u, v: Z, n: hl.normal, r: op[2] / 2, depth: 0.4, kind: 3,
+            b: (op[1] - op[0]) / 2, p: round, flags, discs: [] });
+        }
+        opened.push({ t: hl.opened.time, o: hl.origin });
+        continue;
+      }
+      if (!hl.u || !hl.v || !(hl.discs || []).length) continue;
+      if (slab && hl.origin.z <= low) continue; // the ground outside: nothing to break
       const discs = hl.discs.slice(0, 256);
       const R = discs.reduce((a, d) => Math.max(a, Math.hypot(d[0], d[1]) + d[2]), 0);
-      const floorish = hl.surface === "floor" || hl.surface === "ceiling";
-      cuts.push({ t: hl.opened.time, o: hl.origin, u: hl.u, v: hl.v, n: hl.normal, r: R, depth: floorish ? 0.6 : 0.32, kind: 0, discs });
+      const flags = (geo.studsBroken ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0);
+      cuts.push({ t: hl.opened.time, o: hl.origin, u: hl.u, v: hl.v, n: hl.normal, r: R, depth: slab ? 0.6 : 0.32, kind: 0, flags, discs });
     }
     for (const b of S.blasts || []) {
-      cuts.push({ t: b.t, o: b.pos, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 1, z: 0 }, n: { x: 0, y: 0, z: 1 }, r: BLAST_RADIUS[b.gadget] ?? (b.destroys === "reinforced" ? 0.95 : 0.7), depth: 0, kind: 1, discs: [] });
-      // a blast on or under a hatch opens all of it
+      const hard = b.destroys === "hard";
+      const slab = b.surface === "floor" || b.surface === "ceiling";
+      const done = opened.some((o) => Math.abs(o.t - b.t) < 0.2 && Math.hypot(o.o.x - b.pos.x, o.o.y - b.pos.y, o.o.z - b.pos.z) < 0.6);
+      if (!done && !(slab && b.pos.z <= low)) {
+        const flags = (slab ? CUT_SLAB : CUT_STUDS) | (hard ? CUT_HARD : 0);
+        cuts.push({ t: b.t, o: b.pos, u: X, v: Y, n: Z, r: BLAST_RADIUS[b.gadget] ?? 0.6, depth: 0, kind: 1, flags, discs: [] });
+      }
+      // a blast on or under a hatch opens all of it, unless a reinforcement lay on it and the blast is soft
       for (const pn of view.panels) {
-        if (pn.shape !== "floor" || Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) > 2.2) continue;
+        if (pn.shape !== "floor" || Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) > 2.4) continue;
         const p = [b.pos.x, b.pos.y, b.pos.z];
         const out = [0, 1, 2].reduce((a, k) => a + Math.max(pn.min[k] - p[k], 0, p[k] - pn.max[k]) ** 2, 0);
         if (out > 0.7 * 0.7) continue;
+        const covered = view.fortify.some(({ g }) => g.type === "hatch reinforcement" && g.start <= b.t && g.end > b.t &&
+          g.pos.x >= pn.min[0] - 0.3 && g.pos.x <= pn.max[0] + 0.3 && g.pos.y >= pn.min[1] - 0.3 && g.pos.y <= pn.max[1] + 0.3);
+        if (covered && !hard) continue;
         const c = [0, 1, 2].map((k) => (pn.min[k] + pn.max[k]) / 2), h = [0, 1, 2].map((k) => (pn.max[k] - pn.min[k]) / 2 + 0.05);
-        cuts.push({ t: b.t, o: { x: c[0], y: c[1], z: c[2] }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 1, z: 0 }, n: { x: 0, y: 0, z: 1 }, r: h[0], depth: h[1], kind: 2, half: h[2] + 0.1, discs: [] });
+        cuts.push({ t: b.t, o: { x: c[0], y: c[1], z: c[2] }, u: X, v: Y, n: Z, r: h[0], depth: h[1], kind: 2, half: h[2] + 0.1,
+          flags: CUT_STUDS | CUT_SLAB | (hard ? CUT_HARD : 0), discs: [] });
       }
     }
   }
   cuts.sort((a, b) => a.t - b.t);
-  const list = cuts.slice(0, 1024);
+  const list = cuts.slice(0, 4096);
   const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);
   // how far each cut reaches from its origin, and the squares that covers
-  for (const c of list) c.reach = c.kind === 2 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : Math.hypot(c.r, c.depth);
+  for (const c of list) c.reach = c.kind === 2 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : c.kind === 3 ? Math.hypot(c.r, c.b, c.depth) : Math.hypot(c.r, c.depth);
   let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
   for (const c of list) { lo = [Math.min(lo[0], c.o.x - c.reach), Math.min(lo[1], c.o.y - c.reach)]; hi = [Math.max(hi[0], c.o.x + c.reach), Math.max(hi[1], c.o.y + c.reach)]; }
   const dim = list.length ? [0, 1].map((k) => Math.min(256, Math.max(1, Math.ceil((hi[k] - lo[k]) / GRID_CELL)))) : [1, 1];
@@ -1193,8 +1274,8 @@ function buildCuts() {
     data.set([c.o.x, c.o.y, c.o.z, c.t], b);
     data.set([c.u.x, c.u.y, c.u.z, c.r], b + 4);
     data.set([c.v.x, c.v.y, c.v.z, c.depth], b + 8);
-    data.set([c.n.x, c.n.y, c.n.z, c.kind], b + 12);
-    data.set([disc, c.discs.length, c.half || 0, c.reach], b + 16);
+    data.set([c.n.x, c.n.y, c.n.z, c.kind + 16 * (c.flags || 0)], b + 12);
+    data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : [disc, c.discs.length, c.half || 0, c.reach], b + 16);
     for (const d of c.discs) { data.set([d[0], d[1], d[2], 0], disc * 4); disc++; }
   });
   let at = listStart;
@@ -1288,7 +1369,7 @@ function rayLevel(o, d, far, cache) {
 
 function walkGrid(o, d, far) {
   const { parts, start, counts, refs, key } = grid;
-  const cut = clip.constant + 0.05;
+  const cut = levelClip() + 0.05;
   let ix = Math.floor(o.x / CELL), iy = Math.floor(o.y / CELL), iz = Math.floor(o.z / CELL);
   const step = [Math.sign(d.x), Math.sign(d.y), Math.sign(d.z)];
   const next = (p, i, s, dd) => (dd === 0 ? Infinity : (((i + (s > 0 ? 1 : 0)) * CELL) - p) / dd);
