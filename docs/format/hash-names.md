@@ -6,7 +6,7 @@ names (`zlib.crc32("PascalCaseName")`). This page lists the hashes used in this 
 name, with the name's status in that project (`decoded`, `probable`, `uncertain`). Every name below was checked to
 hash to its value; a matching hash is not proof of the name, so read `probable` and `uncertain` as hints.
 
-66 of the 177 hashes in these pages are named. Sources: r6-rec-reverse's `data/hashes.csv`,
+73 of the 185 hashes in these pages are named. Sources: r6-rec-reverse's `data/hashes.csv`,
 its open [PR #2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2), and the additions this fork proposes to it (regenerate with `scripts/hash_names.py`).
 
 | Hash | Name | Status | Source | Pages |
@@ -16,6 +16,7 @@ its open [PR #2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2), and the ad
 | `0BDD8FA9` | `HUDChannel` | probable | r6-rec-reverse | [loadouts](loadouts.md), [overview](overview.md) |
 | `0CEF97B2` | `SmallIcon` | probable | r6-rec-reverse#2 | [loadouts](loadouts.md), [open-questions](open-questions.md) |
 | `1C78F6E3` | `WorldChannel` | probable | r6-rec-reverse | [overview](overview.md) |
+| `29BDD412` | `HasOperatorGadgetAttachment` | probable | r6-rec-reverse | [actions](actions.md) |
 | `29C80A40` | `TotalAmmo` | probable | r6-rec-reverse | [loadouts](loadouts.md) |
 | `2BA12793` | `PrimaryWeaponVM` | probable | r6-rec-reverse | [loadouts](loadouts.md) |
 | `35C4A4AC` | `ControllerChannel` | probable | r6-rec-reverse | [overview](overview.md) |
@@ -26,12 +27,15 @@ its open [PR #2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2), and the ad
 | `484CB451` | `InteractionText` | probable | r6-rec-reverse | [defuser](defuser.md) |
 | `4A6A6FB3` | `IsAttacker` | probable | r6-rec-reverse | [bans](bans.md) |
 | `4EA45BC3` | `IsHeadshot` | decoded | r6-rec-reverse | [kill-feed](kill-feed.md) |
+| `4F60D849` | `IsObservingPlayer` | probable | r6-rec-reverse | [actions](actions.md) |
 | `507B2E78` | `VictimColor` | probable | r6-rec-reverse | [kill-feed](kill-feed.md) |
 | `58988870` | `LeftFoot` | decoded | this fork's proposal | [entities](entities.md) |
 | `5BC4BC84` | `TickerItemState` | probable | r6-rec-reverse | [kill-feed](kill-feed.md) |
 | `5C23374C` | `EffectsVM` | probable | r6-rec-reverse | [players](players.md) |
+| `63236075` | `IsCloseToSurface` | probable | r6-rec-reverse | [actions](actions.md) |
 | `65DD6CF8` | `WeaponIcon` | uncertain | r6-rec-reverse | [kill-feed](kill-feed.md), [loadouts](loadouts.md) |
 | `67425EBE` | `DeferredChannel` | probable | r6-rec-reverse | [overview](overview.md) |
+| `69E42CFB` | `ObservationalToolsVM` | decoded | r6-rec-reverse | [actions](actions.md) |
 | `6C463718` | `TimerInMilliseconds` | probable | r6-rec-reverse | [clock](clock.md) |
 | `6F97875F` | `DecalChannel` | probable | r6-rec-reverse | [decals](decals.md), [overview](overview.md) |
 | `700F19AC` | `VictimName` | decoded | r6-rec-reverse | [kill-feed](kill-feed.md) |
@@ -44,8 +48,10 @@ its open [PR #2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2), and the ad
 | `7C2DB2EC` | `Undefined` | probable | r6-rec-reverse | [entities](entities.md) |
 | `7F29E296` | `Duration` | probable | r6-rec-reverse | [kill-feed](kill-feed.md) |
 | `804FDAEC` | `MatchScore` | probable | r6-rec-reverse | [kill-feed](kill-feed.md) |
+| `82175732` | `UseAsEquippedWeapon` | probable | r6-rec-reverse | [actions](actions.md) |
 | `832DE4EE` | `TimelineChannel` | probable | r6-rec-reverse | [overview](overview.md), [timeline](timeline.md) |
 | `83409903` | `SecondaryWeaponVM` | probable | r6-rec-reverse | [loadouts](loadouts.md) |
+| `91EDF2DC` | `IsInPartyChat` | probable | r6-rec-reverse | [actions](actions.md) |
 | `9B14362C` | `RightFoot` | decoded | this fork's proposal | [entities](entities.md) |
 | `9DB1D21C` | `MatchKills` | probable | r6-rec-reverse | [kill-feed](kill-feed.md) |
 | `9E7F734D` | `MatchAssists` | probable | r6-rec-reverse | [kill-feed](kill-feed.md) |
@@ -61,6 +67,7 @@ its open [PR #2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2), and the ad
 | `C9527BDD` | `PreviousHealthRatio` | probable | r6-rec-reverse | [health](health.md) |
 | `C9762625` | `Health` | probable | r6-rec-reverse | [health](health.md) |
 | `CA8DC027` | `GameModeInteractionVM` | probable | r6-rec-reverse | [defuser](defuser.md), [kill-feed](kill-feed.md), [open-questions](open-questions.md) |
+| `CF8F9AB5` | `IsObservingObservationalTool` | probable | r6-rec-reverse | [actions](actions.md) |
 | `D354FE63` | `SoundChannel` | probable | r6-rec-reverse | [overview](overview.md) |
 | `D51469DA` | `BadgeIcon` | probable | r6-rec-reverse#2 | [bans](bans.md) |
 | `D55F88F8` | `IsReloading` | probable | r6-rec-reverse | [loadouts](loadouts.md) |

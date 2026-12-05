@@ -94,6 +94,12 @@ Reloads last a median 2.0 s (p10 0.5 s, p90 3.9 s). Shotguns refill one shell at
 several rises. Over all 141 rounds, 249 rises fell outside any reload: 112 on gadget slots, 132 on primaries and 5
 on secondaries; their cause is open.
 
+The character's animation table also has a reload field, with the reload kind (empty magazine, rounds left, shell by
+shell); it is exported as `reload` [actions](actions.md), which overlap 98 % of these reloads.
+
+Two HUD flags of the slot objects, `UseAsEquippedWeapon` and `HasOperatorGadgetAttachment`, are copied to the
+loadout items as `heldAsWeapon` and `gadgetAttachment`; see [Player actions](actions.md#loadout-flags).
+
 ## Weapon names
 
 Items are named from the slot they sit in, the operators carrying them there and the magazine size, against the
