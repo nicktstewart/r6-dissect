@@ -28,6 +28,7 @@ func NewMatchReader(in *os.File) (m *MatchReader, err error) {
 	if err != nil {
 		return
 	}
+	paths = splitMatchRounds(in.Name(), paths) // rounds saved in other folders after a reconnect
 	m = &MatchReader{
 		Root:   in,
 		paths:  paths,
@@ -86,6 +87,7 @@ func (m *MatchReader) Read() error {
 			}
 		}
 	}
+	inferRoundResults(m.rounds)
 	if len(m.rounds) > 1 && shouldIgnoreFinalRoundForfeit(m.rounds[len(m.rounds)-1]) {
 		m.rounds = m.rounds[:len(m.rounds)-1]
 		m.paths = m.paths[:len(m.paths)-1]

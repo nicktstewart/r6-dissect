@@ -389,7 +389,7 @@ func (r *Reader) movementOwners(positions map[uint64]int, skip []bool, taken map
 	streamStart := indexFrom(r.b, movementMarker, 0)
 	candidates := make([][]candidate, len(r.Header.Players))
 	for playerIndex, player := range r.Header.Players {
-		if player.ID == 0 || skip[playerIndex] {
+		if player.ID == 0 || player.ReplacedBy != "" || skip[playerIndex] {
 			continue
 		}
 		id := make([]byte, 8)

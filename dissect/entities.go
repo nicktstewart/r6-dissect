@@ -605,7 +605,7 @@ func (r *Reader) playerLinks() map[uint64]int {
 	owner := make(map[uint64]int)
 	conflict := make(map[uint64]bool)
 	for playerIndex, player := range r.Header.Players {
-		if player.ID == 0 {
+		if player.ID == 0 || player.ReplacedBy != "" {
 			continue
 		}
 		id := make([]byte, 8)

@@ -28,7 +28,21 @@ Code: `dissect/header.go`, `dissect/version.go`, `dissect/site.go`, `dissect/ope
 | `gmsetting` | integer, repeated | game mode settings, kept as a list; not interpreted |
 
 The winner of a round (Y9S4+) is the team whose score rose: team 0 won when `startingteamscore0 <
-teamscore0`.
+teamscore0`. When neither score rose the recording ended before the result (the recording client dropped),
+and no team is marked the winner.
+
+### A match in several folders
+
+A client that drops and reconnects saves the rest of the match in new `Match-<date>-<id>` folders, one per
+reconnect. One local ranked match: rounds 1 to 4 in the first folder, round 5 and round 6 in a folder each,
+started 17 and 21 minutes after the first. Every round's header has the same `id` and its own
+`roundnumber`, and the round in progress at each drop ends early with unchanged scores.
+
+Given a match folder, the CLI's match mode (`dissect/match_split.go`) also reads the round files of sibling
+folders started up to 3 hours later whose first round has the same `id`, orders all rounds by
+`roundnumber`, and gives a round without result the one implied by the next round's starting scores
+(`resultInferred` in the round's JSON). `ReadHeader` reads a header without decompressing the body, so
+checking siblings is cheap.
 
 How it won (`winCondition`) is not in the header. The parser derives it: `DisabledDefuser` and `DefusedBomb` from
 the [defuser](defuser.md); otherwise, from Y11S2 where deaths are exact, `KilledOpponents` when every player of the

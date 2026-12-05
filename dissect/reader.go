@@ -309,6 +309,7 @@ func (r *Reader) Read() (err error) {
 		}
 	}
 	r.finalizeBans()
+	r.resolveSubstitutes() // after the body's player records, which add substitutes
 	r.Header.resolveTeamRoles() // also when fewer than 10 player records were read
 	if !r.readPartial {
 		if r.Header.CodeVersion >= Y11S2 {

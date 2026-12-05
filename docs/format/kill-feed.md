@@ -41,7 +41,8 @@ A feed row is a replicated object in the game-events channel:
 
 ### Unnamed players
 
-Some Y11S3 players have an empty `playername` in the header. Their player record, its later name fields, their
+Some Y11S3 and Y11S4 players have an empty `playername` in the header (in Y11S4, a substitute who joined a
+ranked match mid-way, unnamed in every round after). Their player record, its later name fields, their
 feed rows and the "has found the bombs" messages carry the empty string too. No other string in the header, the
 gap before the first zstd frame or the decompressed body names them.
 

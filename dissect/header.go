@@ -34,6 +34,10 @@ type Header struct {
 	// EndTime is the container's endtime (Unix milliseconds), read with the frame time table
 	// (frametime.go); nil when the replay has none.
 	EndTime *time.Time `json:"endTime,omitempty"`
+
+	// ResultInferred: the recording ended before the round's result (a client that dropped and
+	// reconnected), so the winner comes from the next round's starting scores (match_split.go).
+	ResultInferred bool `json:"resultInferred,omitempty"`
 }
 
 type Team struct {
@@ -59,8 +63,11 @@ type Player struct {
 	Spawn        string   `json:"spawn,omitempty"`
 	Role         TeamRole `json:"role,omitempty"`             // the side of the player's team this round
 	Loadout      *Loadout `json:"loadout,omitempty" deep:"-"` // Y11S2+, see loadout.go
-	DissectID    []byte   `json:"-" deep:"-"`                 // dissect player id at end of packet (4 bytes)
-	uiID         uint64   `json:"-" deep:"-"`
+	// ReplacedBy names the substitute who took this player's slot (both share the player ID; see
+	// substitutes.go). The player left before this round; their kills and deaths are the substitute's.
+	ReplacedBy string `json:"replacedBy,omitempty" deep:"-"`
+	DissectID  []byte `json:"-" deep:"-"` // dissect player id at end of packet (4 bytes)
+	uiID       uint64 `json:"-" deep:"-"`
 }
 
 type stringerIntMarshal struct {

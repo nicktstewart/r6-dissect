@@ -233,21 +233,22 @@ func (r *Reader) readLoadouts() {
 			if !isEntity(object) {
 				continue
 			}
-			owner := ""
+			// found, not a non-empty owner: an unnamed player's name is "" (kill-feed.md#unnamed-players)
+			owner, found := "", false
 			if b[i-9] == 0x1B {
-				owner = owners[u64(i-8)]
+				owner, found = owners[u64(i-8)]
 			} else if b[i-1] == 0x1A {
 				// The parent is the object of the 1B [inventory] record just before.
 				for j := i - 2; j >= 0 && j > i-600; j-- {
 					if b[j] == 0x1B {
 						if name, ok := owners[u64(j+1)]; ok {
-							owner = name
+							owner, found = name, true
 							break
 						}
 					}
 				}
 			}
-			if owner != "" {
+			if found {
 				slots = append(slots, slotRecord{i, owner, slot, object})
 			}
 		}

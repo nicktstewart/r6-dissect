@@ -190,16 +190,17 @@ func (r *Reader) roundEnd() {
 
 	if r.Header.CodeVersion >= Y9S4 {
 		team0Won := r.Header.Teams[0].StartingScore < r.Header.Teams[0].Score
+		team1Won := r.Header.Teams[1].StartingScore < r.Header.Teams[1].Score
 		r.Header.Teams[0].Won = team0Won
-		r.Header.Teams[1].Won = !team0Won
+		r.Header.Teams[1].Won = !team0Won && team1Won // neither: the recording ended before the result
 		if team0Won {
 			scoreWinner = 0
-		} else {
+		} else if team1Won {
 			scoreWinner = 1
 		}
 		// Y11S2 can emit a zero-valued objective timer when an interrupted disable
 		// reaches round end. The score increment is authoritative in that format.
-		if r.Header.CodeVersion >= Y11S2 && r.Header.Teams[scoreWinner].Role == Attack {
+		if scoreWinner >= 0 && r.Header.CodeVersion >= Y11S2 && r.Header.Teams[scoreWinner].Role == Attack {
 			r.MatchFeedback = slices.DeleteFunc(r.MatchFeedback, func(update MatchUpdate) bool {
 				return update.Type == DefuserDisableComplete
 			})

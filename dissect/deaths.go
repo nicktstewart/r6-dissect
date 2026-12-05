@@ -183,7 +183,7 @@ func (r *Reader) statusDeathTicks() map[int]int {
 	deaths := make(map[int]int)
 	id := make([]byte, 8)
 	for playerIndex, player := range r.Header.Players {
-		if player.ID == 0 {
+		if player.ID == 0 || player.ReplacedBy != "" {
 			continue
 		}
 		binary.LittleEndian.PutUint64(id, player.ID)

@@ -127,7 +127,7 @@ func (r *Reader) bodyLinksWith(streamStart int, layout slotLayout) [][]bodyLink 
 	}
 	id := make([]byte, 8)
 	for playerIndex, player := range r.Header.Players {
-		if player.ID == 0 {
+		if player.ID == 0 || player.ReplacedBy != "" {
 			continue
 		}
 		binary.LittleEndian.PutUint64(id, player.ID)

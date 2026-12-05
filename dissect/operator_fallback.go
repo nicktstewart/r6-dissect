@@ -102,6 +102,7 @@ func (p Player) MarshalJSON() ([]byte, error) {
 		Spawn        string             `json:"spawn,omitempty"`
 		Role         TeamRole           `json:"role,omitempty"`
 		Loadout      *Loadout           `json:"loadout,omitempty"`
+		ReplacedBy   string             `json:"replacedBy,omitempty"`
 	}
 	return json.Marshal(playerJSON{
 		ID:        p.ID,
@@ -120,5 +121,6 @@ func (p Player) MarshalJSON() ([]byte, error) {
 		Spawn:        p.Spawn,
 		Role:         p.Role,
 		Loadout:      p.Loadout,
+		ReplacedBy:   p.ReplacedBy,
 	})
 }

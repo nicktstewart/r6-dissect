@@ -142,3 +142,21 @@ records put other 16-byte properties (`[hash][12 bytes]` and a separator byte) b
 the prefix property, then back from there in 17-byte steps for a `1B` or `23` record whose u64 is an entity ID.
 
 The slot also carries `D09B508A` (36 bytes: the profile UUID).
+
+## Substitutes
+
+When a player leaves a match and another player takes the slot, later rounds list both under one player ID:
+the player who left in the header, the substitute added from the body's player records (so last). Seen in 5
+local Y11S4 ranked rounds of 2 matches. In every one:
+
+- the substitute has the scoreboard row, the body link (player lists, so the movement track), the loadout
+  and the timeline's kills and deaths;
+- the player who left has none of them, but the kill feed still prints their name for the substitute's
+  kills and deaths.
+
+The parser marks the player who left with `replacedBy` (the substitute's username), skips them wherever it
+matches by player ID, and moves the kill feed rows that name them to the substitute (`dissect/substitutes.go`).
+On those rounds the feed's kills then match the scoreboard and the timeline for every player.
+
+A player who leaves without a substitute keeps their own ID; they have no track or loadout from the round
+they left in.
