@@ -214,3 +214,6 @@ td.neg { color: #d33; }
 .lbl3d.followed { font-weight: 700; font-size: 12px; }
 .lbl3d[hidden] { display: none; }
 .stage.is3d .floors { top: 10px; }
+.lbl3d.away { opacity: .7; }
+.lbl3d[data-floor]::after { content: " · " attr(data-floor); opacity: .7; font-weight: 400; }
+.lbl3d.aimed { box-shadow: 0 0 0 2px #fff; }

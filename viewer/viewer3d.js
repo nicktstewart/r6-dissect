@@ -53,9 +53,15 @@ scene.add(sun);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 2000);
 camera.up.set(0, 0, 1);
 const controls = new OrbitControls(camera, canvas);
-controls.enableDamping = false;
-controls.screenSpacePanning = true;
-controls.addEventListener("change", () => { if (view.camera !== "eyes") render(); });
+controls.enableDamping = true; // glides to a stop
+controls.dampingFactor = 0.15;
+controls.screenSpacePanning = false; // right-drag pans along the ground
+controls.zoomToCursor = true; // the wheel zooms towards what is under the pointer
+controls.minDistance = 0.5;
+controls.maxDistance = 900;
+controls.addEventListener("change", () => { dirty = true; });
+// Frames are drawn by tick() (requestAnimationFrame) only when something changed or the camera is moving.
+let dirty = true;
 
 const clip = new THREE.Plane(new THREE.Vector3(0, 0, -1), 1e6); // cuts everything above the shown floor
 const clipPlanes = [clip];
@@ -78,7 +84,16 @@ const view = {
   mapName: "",
   model: null, // {name, scene}
   framed: false,
+  followInfo: null, // the followed player this frame: {s, eye, ...}
+  chase: { yaw: 0, pitch: 0, dist: 4.5 }, // follow camera: the user's swing around the aim, and distance
+  camPos: new THREE.Vector3(), // follow and eyes cameras, eased
+  camTarget: new THREE.Vector3(),
+  camInit: false,
+  aimHit: null, // where the followed player's aim meets the level: {dist, point}
+  focus: null, // double-click focus: {target, pos} the orbit camera glides to
+  xray: true, // players show through walls and floors
 };
+try { view.xray = localStorage.getItem("r6dissect.viewer.xray") !== "0"; } catch (_) { /* private mode */ }
 
 // ---------- the mode switch and toolbar ----------
 
@@ -89,11 +104,17 @@ bar.innerHTML = `<div class="seg" role="group" aria-label="View">
   </div>
   <div class="seg cams" role="group" aria-label="Camera" hidden>${CAMERAS.map((c) => `<button class="btn" data-cam="${c}" title="${camTitle(c)}">${CAMERA_LABELS[c]}</button>`).join("")}</div>
   <label class="btn model-btn" hidden title="A map model you built from your own game files (docs/3d.md). It stays in this browser.">Map model…<input id="modelFile" type="file" accept=".glb" hidden></label>
-  <label class="chk plan-chk" hidden><input id="planUnder" type="checkbox" checked> Floor plan</label>`;
+  <label class="chk plan-chk" hidden><input id="planUnder" type="checkbox" checked> Floor plan</label>
+  <label class="chk xray-chk" hidden title="Players behind walls or on other floors show as outlines"><input id="xray" type="checkbox"> See through</label>`;
 stage.appendChild(bar);
 
 function camTitle(c) {
-  return { orbit: "Drag to orbit, right-drag to pan, wheel to zoom (V cycles cameras)", follow: "Stay with the followed player (click a player)", eyes: "The followed player's position and aim", top: "Straight down" }[c];
+  return {
+    orbit: "Drag to orbit, right-drag to pan, wheel zooms to the pointer. W A S D to move, Q and E down and up, Shift faster. Double-click a spot to focus it, F to frame the round. V cycles cameras",
+    follow: "Behind the followed player, looking where they aim (click a player to follow). Drag to swing around, wheel for distance, double-click to reset",
+    eyes: "The followed player's own view along their aim",
+    top: "Straight down: drag to pan, wheel to zoom",
+  }[c];
 }
 
 bar.addEventListener("click", (e) => {
@@ -104,6 +125,12 @@ bar.addEventListener("click", (e) => {
 });
 $("modelFile").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) loadModelFile(f); e.target.value = ""; });
 $("planUnder").addEventListener("change", () => { applyFloors(); render(); });
+$("xray").checked = view.xray;
+$("xray").addEventListener("change", (e) => {
+  view.xray = e.target.checked;
+  try { localStorage.setItem("r6dissect.viewer.xray", view.xray ? "1" : "0"); } catch (_) { /* private mode */ }
+  frame();
+});
 
 function setMode(on) {
   view.on = on;
@@ -116,6 +143,7 @@ function setMode(on) {
   bar.querySelector(".cams").hidden = !on;
   bar.querySelector(".model-btn").hidden = !on || !DESKTOP;
   bar.querySelector(".plan-chk").hidden = !on || !view.model;
+  bar.querySelector(".xray-chk").hidden = !on;
   if (on) {
     resize();
     if (S.round && view.ready && !view.built) buildRound();
@@ -131,27 +159,75 @@ function setCamera(c) {
     const first = S.players.find((p) => V.sampleAt(p, S.t));
     if (first) S.follow = first.name;
   }
+  const was = view.camera;
   view.camera = c;
   for (const b of bar.querySelectorAll("[data-cam]")) b.setAttribute("aria-pressed", String(b.dataset.cam === c));
-  controls.enabled = c !== "eyes";
+  controls.enabled = c === "orbit" || c === "top";
   controls.enableRotate = c !== "top";
+  controls.mouseButtons.LEFT = c === "top" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+  view.focus = null;
+  if ((was === "follow" || was === "eyes") && controls.enabled) {
+    // carry on from where the follow camera was looking
+    controls.target.copy(view.camTarget);
+    if (controls.target.distanceTo(camera.position) < 2) controls.target.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(4));
+  }
   if (c === "top") {
     const t = controls.target;
     camera.position.set(t.x, t.y - 0.01, t.z + Math.max(25, camera.position.distanceTo(t)));
   }
-  if (c === "follow") view.lastFollow = null;
+  if (c === "follow" || c === "eyes") {
+    view.chase.yaw = 0; view.chase.pitch = 0;
+    view.camInit = false;
+  }
   frame();
   V.draw();
 }
 
+// keys: V cycles cameras, F frames the round; W A S D / Q E move the free camera (Shift: faster)
+const FLY = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
+const held = new Set();
 window.addEventListener("keydown", (e) => {
-  if (!view.on || e.target.closest("input, select, textarea")) return;
+  if (!view.on || e.target.closest?.("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.code === "KeyV") setCamera(CAMERAS[(CAMERAS.indexOf(view.camera) + 1) % CAMERAS.length]);
+  if (e.code === "KeyF") { if (view.camera !== "orbit") setCamera("orbit"); frameRound(); }
+  if (FLY.has(e.code)) {
+    if (view.camera === "top" || view.camera === "follow" || view.camera === "eyes") setCamera("orbit");
+    held.add(e.code);
+    e.preventDefault();
+  }
+  if (e.key === "Shift") held.add("Shift");
 });
+window.addEventListener("keyup", (e) => { held.delete(e.code); if (e.key === "Shift") held.delete("Shift"); });
+window.addEventListener("blur", () => held.clear());
+
+// fly moves the free camera and its target together, across the ground (W A S D) or up and down (E, Q), at a
+// speed that grows with how far out the camera is
+function fly(dt) {
+  if (view.camera !== "orbit" || ![...held].some((k) => FLY.has(k))) return false;
+  const fwd = camera.getWorldDirection(new THREE.Vector3());
+  fwd.z = 0;
+  if (fwd.lengthSq() < 1e-6) fwd.set(0, 1, 0);
+  fwd.normalize();
+  const right = new THREE.Vector3(fwd.y, -fwd.x, 0);
+  const m = new THREE.Vector3();
+  if (held.has("KeyW")) m.add(fwd);
+  if (held.has("KeyS")) m.sub(fwd);
+  if (held.has("KeyD")) m.add(right);
+  if (held.has("KeyA")) m.sub(right);
+  if (held.has("KeyE")) m.z += 1;
+  if (held.has("KeyQ")) m.z -= 1;
+  if (!m.lengthSq()) return false;
+  const speed = Math.max(4, camera.position.distanceTo(controls.target) * 0.9) * (held.has("Shift") ? 3 : 1);
+  m.normalize().multiplyScalar(speed * dt);
+  camera.position.add(m);
+  controls.target.add(m);
+  view.focus = null;
+  return true;
+}
 
 function resize() {
   const r = stage.getBoundingClientRect();
-  renderer.setPixelRatio(window.devicePixelRatio || 1);
+  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1)); // sharper costs a lot of fill on big screens
   renderer.setSize(r.width, r.height, false);
   canvas.style.width = `${r.width}px`;
   canvas.style.height = `${r.height}px`;
@@ -415,29 +491,52 @@ function frameRound() {
 function makeFigure(p) {
   const color = new THREE.Color(p.color);
   const group = new THREE.Group();
-  const bodyMat = new THREE.MeshLambertMaterial({ color });
+  // the figure is cut away above the shown floor like the level; its outline (ghost) is not, and shows through
+  const bodyMat = new THREE.MeshLambertMaterial({ color, clippingPlanes: clipPlanes });
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 1, 4, 10), bodyMat);
   body.rotation.x = Math.PI / 2; // capsule axis along z
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), bodyMat);
-  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.35, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const outline = ghostMaterial(color);
+  for (const part of [body, head]) {
+    const g = new THREE.Mesh(part.geometry, outline);
+    g.renderOrder = 20;
+    part.add(g);
+  }
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.35, 10), new THREE.MeshBasicMaterial({ color: 0xffffff, clippingPlanes: clipPlanes }));
   nose.rotation.z = -Math.PI / 2; // points along +x
   const aimGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)]);
   const aim = new THREE.Line(aimGeo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }));
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color }));
+  aim.frustumCulled = false;
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 24), new THREE.MeshBasicMaterial({ color, clippingPlanes: clipPlanes }));
   ring.visible = false;
-  const ghostMat = new THREE.MeshLambertMaterial({ color: 0x5b636e, transparent: true, opacity: 0.6 });
+  const mark = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.04, 6, 32), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
+  mark.renderOrder = 21;
+  mark.visible = false; // the player the followed player is aiming at
+  const ghostMat = new THREE.MeshLambertMaterial({ color: 0x5b636e, transparent: true, opacity: 0.6, clippingPlanes: clipPlanes });
   const corpse = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 1, 4, 8), ghostMat);
   corpse.rotation.z = Math.PI / 2;
   corpse.visible = false;
   const facing = new THREE.Group(); // turns with yaw
   facing.add(nose);
-  group.add(body, head, facing, aim, ring, corpse);
+  group.add(body, head, facing, aim, ring, mark, corpse);
   const label = document.createElement("div");
   label.className = "lbl3d";
   label.textContent = p.name;
   label.style.borderColor = p.color;
   labels.appendChild(label);
-  return { group, body, head, nose, facing, aim, ring, corpse, label, p };
+  return { group, body, head, nose, facing, aim, ring, mark, corpse, label, outline, p };
+}
+
+// ghostMaterial: a see-through outline, strongest at the silhouette's edge, drawn over walls and floors
+function ghostMaterial(color) {
+  return new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(color) }, strength: { value: 1 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform vec3 color; uniform float strength; varying vec3 vN; varying vec3 vV;
+      void main() { float rim = 1.0 - abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(color, strength * (0.1 + 0.9 * pow(rim, 1.5))); }`,
+    transparent: true, depthTest: false, depthWrite: false,
+  });
 }
 
 function eyeHeight(stance) {
@@ -453,17 +552,21 @@ function updateFigure(fig, t, o, clipZ) {
   const p = fig.p;
   const s = V.sampleAt(p, t);
   const g = fig.group;
-  if (!s || s.gone || s.z > clipZ + 0.2) { g.visible = false; fig.label.hidden = true; return null; }
+  if (!s || s.gone) { g.visible = false; fig.label.hidden = true; return null; }
   g.visible = true;
   const st = V.statusAt(p, t);
   const dead = s.dead || st.dead;
+  const above = s.z > clipZ + 0.2; // on a floor that is cut away: only the outline shows
+  fig.outline.visible = view.xray && !dead;
+  for (const part of [fig.body, fig.head]) part.children[0].visible = view.xray && !dead;
+  fig.away = above || V.floorOf(s.z + 0.3) !== S.floor;
   g.position.set(s.x, s.y, s.z);
   const followed = S.follow === p.name;
   const prone = s.stance < -0.5 || st.downed;
   const h = dead ? 0 : prone ? 0.5 : eyeHeight(s.stance) + 0.2;
   fig.body.visible = fig.head.visible = fig.facing.visible = !dead;
   fig.corpse.visible = dead;
-  fig.aim.visible = !dead && o.aim && !(followed && view.camera === "eyes");
+  fig.aim.visible = !dead && o.aim && !above && !(followed && view.camera === "eyes");
   if (dead) {
     fig.corpse.position.set(0, 0, 0.2);
     fig.corpse.rotation.set(0, 0, ((s.yaw || 0) * Math.PI) / 180 - Math.PI / 2);
@@ -483,11 +586,14 @@ function updateFigure(fig, t, o, clipZ) {
   fig.facing.rotation.z = ((s.yaw || 0) * Math.PI) / 180;
   fig.facing.position.set(0, 0, Math.max(0.3, h - 0.45));
   fig.nose.position.set(0.38, 0, 0);
+  fig.nose.visible = true; // chase() hides it, and fades the body, when its camera is pressed against this player
+  if (fig.body.material.opacity !== 1) { fig.body.material.opacity = 1; fig.body.material.transparent = false; }
   fig.ring.visible = st.downed && !dead;
   fig.ring.position.set(0, 0, 0.05);
   const eye = new THREE.Vector3(0, 0, prone ? 0.35 : h - 0.12);
   if (fig.aim.visible) {
-    const d = aimDir(s).multiplyScalar(followed ? 12 : 4);
+    const len = followed ? (view.aimHit ? view.aimHit.dist : 12) : 4; // the followed player's aim runs to what it meets
+    const d = aimDir(s).multiplyScalar(len);
     const pos = fig.aim.geometry.attributes.position;
     pos.setXYZ(0, eye.x, eye.y, eye.z);
     pos.setXYZ(1, eye.x + d.x, eye.y + d.y, eye.z + d.z);
@@ -540,6 +646,8 @@ function frame() {
     const info = updateFigure(fig, t, o, clipZ);
     if (info && info.followed) followInfo = info;
   }
+  view.followInfo = followInfo && !followInfo.dead ? followInfo : null;
+  aimTarget(followInfo);
 
   // shots in the last SHOT_SECONDS, longer ones for the followed player
   const pos = view.shots.geometry.attributes.position, col = view.shots.geometry.attributes.color;
@@ -572,24 +680,108 @@ function frame() {
     }
   }
 
-  // cameras
-  if (view.camera === "follow" && followInfo) {
-    const now = new THREE.Vector3(followInfo.s.x, followInfo.s.y, followInfo.s.z + 1);
-    if (view.lastFollow && view.lastFollowName === S.follow) camera.position.add(now.clone().sub(view.lastFollow));
-    else camera.position.copy(now).add(new THREE.Vector3(-6, -6, 7));
-    controls.target.copy(now);
-    view.lastFollow = now; view.lastFollowName = S.follow;
-    controls.update();
-  } else if (view.camera === "eyes" && followInfo) {
-    camera.position.copy(followInfo.eye);
-    const d = aimDir(followInfo.s);
-    camera.lookAt(followInfo.eye.clone().add(d));
-    controls.target.copy(followInfo.eye.clone().add(d.multiplyScalar(2)));
-  }
-
-  render();
-  placeLabels(o);
+  if (view.followName !== S.follow) { view.followName = S.follow; view.camInit = false; }
+  dirty = true; // tick() draws it, and moves the follow camera
 }
+
+// aimTarget finds where the followed player's aim meets the level, and which player (if any) is in their sights
+const hitMarker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.9 }));
+hitMarker.renderOrder = 22;
+hitMarker.visible = false;
+scene.add(hitMarker);
+function aimTarget(f) {
+  for (const fig of view.players.values()) fig.mark.visible = false;
+  if (!f || f.dead) { view.aimHit = null; hitMarker.visible = false; return; }
+  const d = aimDir(f.s);
+  const dist = rayLevel(f.eye, d, 80, "aim");
+  view.aimHit = dist === null ? null : { dist, point: f.eye.clone().addScaledVector(d, dist) };
+  hitMarker.visible = !!view.aimHit && optsNow().aim;
+  if (view.aimHit) hitMarker.position.copy(view.aimHit.point);
+  // a player within 0.6 m of the aim line, nearer than the wall it meets
+  let best = null;
+  const toward = new THREE.Vector3();
+  for (const fig of view.players.values()) {
+    if (fig.p.name === S.follow || !fig.group.visible || fig.corpse.visible) continue;
+    toward.copy(fig.group.position).setZ(fig.group.position.z + 1.2).sub(f.eye);
+    const along = toward.dot(d);
+    if (along <= 0 || (view.aimHit && along > view.aimHit.dist + 0.5)) continue;
+    const off = Math.sqrt(Math.max(0, toward.lengthSq() - along * along));
+    if (off < 0.6 && (!best || along < best.along)) best = { fig, along };
+  }
+  if (best) { best.fig.mark.visible = true; best.fig.mark.position.set(0, 0, 0.08); }
+  view.aimedAlong = best ? best.along : null;
+}
+
+// chase eases the follow and eyes cameras towards where they should be: behind the player's shoulder, looking
+// along their aim at a point between them and what they aim at (follow), or at their eyes (eyes)
+function chase(dt) {
+  const f = view.followInfo;
+  if (!f || (view.camera !== "follow" && view.camera !== "eyes")) return false;
+  const d = aimDir(f.s);
+  const pos = new THREE.Vector3(), target = new THREE.Vector3();
+  if (view.camera === "eyes") {
+    pos.copy(f.eye);
+    target.copy(f.eye).addScaledVector(d, 10);
+  } else {
+    const C = view.chase;
+    const yaw = Math.atan2(d.y, d.x) + C.yaw;
+    const pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(d.z, -1, 1)) * 0.8 + C.pitch, -1.35, 1.35);
+    const back = new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch)).negate();
+    const right = new THREE.Vector3(Math.sin(yaw), -Math.cos(yaw), 0);
+    const pivot = f.eye.clone().addScaledVector(right, 0.35).add(new THREE.Vector3(0, 0, 0.3)); // over the right shoulder
+    // aiming at someone: pull back so both are in view
+    let dist = view.aimedAlong ? Math.max(C.dist, Math.min(14, view.aimedAlong * 0.45)) : C.dist;
+    const wall = rayLevel(pivot, back, dist + 0.3, "cam"); // keep the camera on the player's side of walls
+    if (wall !== null) dist = Math.max(0.5, wall - 0.25);
+    pos.copy(pivot).addScaledVector(back, dist);
+    const ahead = view.aimedAlong ?? (view.aimHit ? Math.min(view.aimHit.dist, 18) : 10);
+    target.copy(f.eye).addScaledVector(d, Math.max(2.5, ahead * (view.aimedAlong ? 0.5 : 0.55)));
+  }
+  if (!view.camInit) { view.camPos.copy(pos); view.camTarget.copy(target); view.camInit = true; }
+  const eyes = view.camera === "eyes";
+  view.camPos.lerp(pos, 1 - Math.exp(-dt * (eyes ? 30 : 7)));
+  view.camTarget.lerp(target, 1 - Math.exp(-dt * (eyes ? 30 : 9)));
+  camera.position.copy(view.camPos);
+  camera.lookAt(view.camTarget);
+  // with the camera pressed up against the player (a tight room), see through them
+  const fig = view.players.get(S.follow);
+  if (fig) {
+    const near = !eyes && camera.position.distanceTo(f.eye) < 1.5;
+    fig.body.material.transparent = near;
+    fig.body.material.opacity = near ? 0.25 : 1;
+    fig.nose.visible = !near && !eyes;
+  }
+  return view.camPos.distanceToSquared(pos) > 1e-5 || view.camTarget.distanceToSquared(target) > 1e-5;
+}
+
+// focusStep glides the free camera to a double-clicked spot
+function focusStep(dt) {
+  const F = view.focus;
+  if (!F) return false;
+  const k = 1 - Math.exp(-dt * 8);
+  controls.target.lerp(F.target, k);
+  camera.position.lerp(F.pos, k);
+  if (controls.target.distanceToSquared(F.target) < 1e-4) view.focus = null;
+  return true;
+}
+
+let lastTick = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.1, Math.max(0, (now - lastTick) / 1000));
+  lastTick = now;
+  if (!view.on || !view.ready) return;
+  let moving = fly(dt);
+  moving = focusStep(dt) || moving;
+  moving = chase(dt) || moving;
+  if (controls.enabled && controls.update()) moving = true;
+  if (dirty || moving) {
+    dirty = false;
+    renderer.render(scene, camera);
+    placeLabels(optsNow());
+  }
+}
+requestAnimationFrame(tick);
 
 function firstAfter(list, t) {
   let lo = 0, hi = list.length;
@@ -619,18 +811,33 @@ function placeLabels(o) {
     fig.label.style.transform = `translate(${((tmp.x + 1) / 2) * r.width}px, ${((1 - tmp.y) / 2) * r.height}px) translate(-50%, -100%)`;
     fig.label.classList.toggle("dead", fig.corpse.visible);
     fig.label.classList.toggle("followed", S.follow === fig.p.name);
+    fig.label.classList.toggle("away", !!fig.away);
+    fig.label.classList.toggle("aimed", fig.mark.visible);
+    const fl = fig.away ? (S.floors[V.floorOf(fig.group.position.z + 0.3)] || {}).name || "" : "";
+    if (fig.label.dataset.floor !== fl) { if (fl) fig.label.dataset.floor = fl; else delete fig.label.dataset.floor; }
   }
 }
 
 function render() {
-  if (view.on) renderer.render(scene, camera);
+  dirty = true;
 }
 
 // ---------- picking: click a player to follow ----------
 
 const ray = new THREE.Raycaster();
 let downAt = null;
-canvas.addEventListener("pointerdown", (e) => { downAt = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener("pointerdown", (e) => { downAt = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }; });
+canvas.addEventListener("pointermove", (e) => {
+  if (!downAt || !e.buttons || view.camera !== "follow") return;
+  view.chase.yaw -= (e.clientX - downAt.lx) * 0.006;
+  view.chase.pitch = THREE.MathUtils.clamp(view.chase.pitch + (e.clientY - downAt.ly) * 0.005, -1.2, 1.2);
+  downAt.lx = e.clientX; downAt.ly = e.clientY;
+});
+canvas.addEventListener("wheel", (e) => {
+  if (view.camera !== "follow") return;
+  e.preventDefault();
+  view.chase.dist = THREE.MathUtils.clamp(view.chase.dist * Math.exp(e.deltaY * 0.0012), 1.2, 40);
+}, { passive: false });
 canvas.addEventListener("pointerup", (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 4) return;
   const r = canvas.getBoundingClientRect();
@@ -644,7 +851,23 @@ canvas.addEventListener("pointerup", (e) => {
   }
   if (best) { S.follow = S.follow === best.name ? null : best.name; V.draw(); }
 });
-canvas.addEventListener("dblclick", () => { frameRound(); render(); });
+canvas.addEventListener("dblclick", (e) => {
+  if (view.camera === "follow") { view.chase.yaw = 0; view.chase.pitch = 0; view.chase.dist = 4.5; return; }
+  if (view.camera === "eyes") return;
+  const r = canvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  let dist = rayLevel(ray.ray.origin, ray.ray.direction, 1500, null);
+  if (dist === null) { // no level: the shown floor's plane
+    const z = view.floorZ[S.floor] ?? 0;
+    const tz = (z - ray.ray.origin.z) / ray.ray.direction.z;
+    dist = tz > 0 ? tz : null;
+  }
+  if (dist === null) { frameRound(); render(); return; }
+  const target = ray.ray.origin.clone().addScaledVector(ray.ray.direction, dist);
+  const offset = camera.position.clone().sub(controls.target);
+  offset.setLength(Math.min(offset.length(), 18)); // come closer when far out
+  view.focus = { target, pos: target.clone().add(offset) };
+});
 
 // ---------- the optional map model ----------
 
@@ -711,10 +934,16 @@ function parseModel(buf, name) {
         // r6-maps writes ordinary glTF (Y up): the replay's (x, y, z) as (x, z, -y)
         root.rotation.x = Math.PI / 2;
       }
+      const mats = new Map(); // one material per colour, flat shaded (the levels carry no normals)
       root.traverse((o) => {
         if (!o.isMesh) return;
-        o.material = new THREE.MeshLambertMaterial({ color: partColor(o), side: THREE.DoubleSide, clippingPlanes: clipPlanes, transparent: false });
+        const c = partColor(o);
+        if (!mats.has(c)) mats.set(c, new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true }));
+        o.material = mats.get(c);
       });
+      root.updateMatrixWorld(true);
+      root.traverse((o) => { o.matrixAutoUpdate = false; });
+      grid = buildGrid(root);
       setModel({ name, scene: root });
       resolve();
     }, (err) => { setStatus3d(`Could not read the map model: ${err.message || err}`); resolve(); });
@@ -740,11 +969,122 @@ function partColor(o) {
 
 function setModel(m) {
   clear(mapGroup);
+  if (!m) grid = null;
   view.model = m;
   if (m) mapGroup.add(m.scene);
   bar.querySelector(".plan-chk").hidden = !view.on || !m;
   applyFloors();
   render();
+}
+
+// ---------- rays against the level ----------
+//
+// The level has millions of triangles: a ray tested against all of them would take tens of milliseconds. buildGrid
+// files each triangle under the 3 m cells its bounds touch; rayLevel walks only the cells along the ray.
+
+const CELL = 3;
+let grid = null;
+function buildGrid(root) {
+  const meshes = [];
+  root.traverse((o) => { if (o.isMesh && o.geometry.index) meshes.push(o); });
+  const parts = meshes.map((o) => {
+    const g = o.geometry, src = g.attributes.position.array, m = o.matrixWorld.elements;
+    const pos = new Float32Array(src.length);
+    for (let i = 0; i < src.length; i += 3) {
+      const x = src[i], y = src[i + 1], z = src[i + 2];
+      pos[i] = m[0] * x + m[4] * y + m[8] * z + m[12];
+      pos[i + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+      pos[i + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+    }
+    return { pos, idx: g.index.array };
+  });
+  const key = (ix, iy, iz) => ((ix + 1024) * 2048 + (iy + 1024)) * 256 + (iz + 128);
+  const counts = new Map();
+  const each = (fn) => parts.forEach((pt, pi) => {
+    const { pos, idx } = pt;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+      const x0 = Math.floor(Math.min(pos[a], pos[b], pos[c]) / CELL), x1 = Math.floor(Math.max(pos[a], pos[b], pos[c]) / CELL);
+      const y0 = Math.floor(Math.min(pos[a + 1], pos[b + 1], pos[c + 1]) / CELL), y1 = Math.floor(Math.max(pos[a + 1], pos[b + 1], pos[c + 1]) / CELL);
+      const z0 = Math.floor(Math.min(pos[a + 2], pos[b + 2], pos[c + 2]) / CELL), z1 = Math.floor(Math.max(pos[a + 2], pos[b + 2], pos[c + 2]) / CELL);
+      if ((x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > 4096) continue; // a huge sky or terrain sheet: skip
+      for (let ix = x0; ix <= x1; ix++) for (let iy = y0; iy <= y1; iy++) for (let iz = z0; iz <= z1; iz++) fn(key(ix, iy, iz), pi, t);
+    }
+  });
+  each((k) => counts.set(k, (counts.get(k) || 0) + 1));
+  const start = new Map();
+  let n = 0;
+  for (const [k, c] of counts) { start.set(k, n); n += c; }
+  const fill = new Map(start);
+  const refs = new Uint32Array(n * 2);
+  each((k, pi, t) => { const at = fill.get(k); refs[at * 2] = pi; refs[at * 2 + 1] = t; fill.set(k, at + 1); });
+  return { parts, start, counts, refs, key };
+}
+
+// rayLevel: distance along a unit ray to the first level triangle below the cut (null: none within far).
+// Calls with a `cache` name are reused for 60 ms, which is plenty for camera and aim checks during playback.
+const rayCache = new Map();
+function rayLevel(o, d, far, cache) {
+  if (!grid) return null;
+  const now = performance.now();
+  if (cache) {
+    const c = rayCache.get(cache);
+    if (c && now - c.at < 60 && c.o.distanceToSquared(o) < 0.01 && c.d.dot(d) > 0.9995) return c.dist;
+  }
+  const dist = walkGrid(o, d, far);
+  if (cache) rayCache.set(cache, { at: now, o: o.clone(), d: d.clone(), dist });
+  return dist;
+}
+
+function walkGrid(o, d, far) {
+  const { parts, start, counts, refs, key } = grid;
+  const cut = clip.constant + 0.05;
+  let ix = Math.floor(o.x / CELL), iy = Math.floor(o.y / CELL), iz = Math.floor(o.z / CELL);
+  const step = [Math.sign(d.x), Math.sign(d.y), Math.sign(d.z)];
+  const next = (p, i, s, dd) => (dd === 0 ? Infinity : (((i + (s > 0 ? 1 : 0)) * CELL) - p) / dd);
+  let tx = next(o.x, ix, step[0], d.x), ty = next(o.y, iy, step[1], d.y), tz = next(o.z, iz, step[2], d.z);
+  const dx = d.x ? Math.abs(CELL / d.x) : Infinity, dy = d.y ? Math.abs(CELL / d.y) : Infinity, dz = d.z ? Math.abs(CELL / d.z) : Infinity;
+  let best = Infinity, tCell = 0;
+  const seen = new Set();
+  for (let guard = 0; guard < 2000 && tCell <= far; guard++) {
+    const k = key(ix, iy, iz);
+    const at = start.get(k);
+    if (at !== undefined) {
+      const end = at + counts.get(k);
+      for (let r = at; r < end; r++) {
+        const pi = refs[r * 2], t = refs[r * 2 + 1];
+        const id = pi * 16777216 + t;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const hit = triangleHit(parts[pi], t, o, d);
+        if (hit > 0 && hit < best && o.z + d.z * hit <= cut) best = hit;
+      }
+    }
+    const tNext = Math.min(tx, ty, tz);
+    if (best <= tNext) break; // nothing in a later cell can be nearer
+    tCell = tNext;
+    if (tx === tNext) { ix += step[0]; tx += dx; } else if (ty === tNext) { iy += step[1]; ty += dy; } else { iz += step[2]; tz += dz; }
+  }
+  return best <= far ? best : null;
+}
+
+// Möller–Trumbore: distance along the ray to a triangle, or -1
+function triangleHit(part, t, o, d) {
+  const p = part.pos, idx = part.idx;
+  const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+  const e1x = p[b] - p[a], e1y = p[b + 1] - p[a + 1], e1z = p[b + 2] - p[a + 2];
+  const e2x = p[c] - p[a], e2y = p[c + 1] - p[a + 1], e2z = p[c + 2] - p[a + 2];
+  const px = d.y * e2z - d.z * e2y, py = d.z * e2x - d.x * e2z, pz = d.x * e2y - d.y * e2x;
+  const det = e1x * px + e1y * py + e1z * pz;
+  if (det > -1e-9 && det < 1e-9) return -1;
+  const inv = 1 / det;
+  const sx = o.x - p[a], sy = o.y - p[a + 1], sz = o.z - p[a + 2];
+  const u = (sx * px + sy * py + sz * pz) * inv;
+  if (u < 0 || u > 1) return -1;
+  const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+  const v = (d.x * qx + d.y * qy + d.z * qz) * inv;
+  if (v < 0 || u + v > 1) return -1;
+  return (e2x * qx + e2y * qy + e2z * qz) * inv;
 }
 
 function setStatus3d(text) { const el = $("status"); if (el) el.textContent = text; }
@@ -757,8 +1097,10 @@ async function loadModel(buf, name = "model") {
   if (S.mapName) try { await storeModel(S.mapName, buf); } catch (_) { /* storage full: still shown */ }
 }
 
-window.R6V3D = { frame, round, setMode, view, camera, controls, render, loadModel, refreshLevel };
+window.R6V3D = { frame, round, setMode, setCamera, view, camera, controls, render, renderer, loadModel, refreshLevel, rayLevel };
 setCamera("orbit");
 let saved = "2d";
 try { saved = localStorage.getItem(MODE_KEY) || "2d"; } catch (_) { /* private mode */ }
 if (saved === "3d") setMode(true);
+// a round that finished loading before this module ran (viewer.js calls R6V3D.round() only if it exists)
+if (S.round && S.players.length && !view.ready) round();
