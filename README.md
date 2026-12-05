@@ -1,6 +1,6 @@
 # r6-dissect
 
-Replay parser, CLI and 2D round viewer for Rainbow Six Siege match replays (`.rec`, the Dissect format).
+Replay parser, CLI and 2D/3D round viewer for Rainbow Six Siege match replays (`.rec`, the Dissect format).
 
 **Try the viewer: [nicktstewart.github.io/r6-dissect](https://nicktstewart.github.io/r6-dissect/)**. Drop a match folder or a round's `.rec` onto the map.
 
@@ -100,7 +100,7 @@ at most 7.8 % false passable (750 rounds). Melee swings found before 89 % of kni
 operators and 72 of 80 melee kills, 2 of 1,066 swings during gunfire; the swing's target is the barricade for 84 % of
 knife damage and the victim for 77 % of melee kills (232 rounds).
 
-## 2D viewer
+## Viewer (2D and 3D)
 
 Open it at **[nicktstewart.github.io/r6-dissect](https://nicktstewart.github.io/r6-dissect/)**. To run it locally instead: [viewer/](viewer/) is a
 static page with no build step and no dependencies.
@@ -134,6 +134,13 @@ event feed of kills (weapon, headshot, team kill), downs, revives and defuser co
 timeline, and optionally gadget throws, deploys, drone launches, abilities and reinforcements. Space plays and pauses, arrow keys step one second, `,` and `.` a tenth, 1 to 9 switch floors, the
 wheel zooms and dragging pans. Click a player (in the list or on the map) to follow their floor, or an event
 to jump to it. Team Deathmatch rounds follow every life: players respawn, and their trails break between lives.
+**3D** (top right of the map) shows the same round in 3D, built from the replay and the floor plans:
+- walls extruded from the floor plan's wall lines;
+- the replay's wall holes as they open, and reinforcements and barricades as placed;
+- players with their stance and aim, and shots, explosions and breaches.
+
+The cameras are free orbit, follow, eyes (the followed player's view along their aim) and top. Floors above the one you pick are cut away. You can load a map
+model you built from your own game files; it stays in your browser. See [docs/3d.md](docs/3d.md).
 Without the WebAssembly build it still opens JSON exports from the CLI. `?round=<url>`
 opens a hosted export. The [Pages workflow](.github/workflows/pages.yaml) publishes the viewer with the
 WebAssembly build.
@@ -313,6 +320,7 @@ contributors, and reverse engineering by [draguve](https://github.com/draguve) a
 [draguve/R6-Replays](https://github.com/draguve/R6-Replays). The channel framing, timeline, frame time table, pings, decals,
 sounds, visual effect names, postures, reloads, weapon states, shots and attachments follow [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) and its PR #2. Movement, aim, health, destruction, the format
 notes, the map calibration and the viewer are by Nick Stewart ([nicktstewart](https://github.com/nicktstewart)).
-Floor plans: [siegemaps](https://github.com/nicktstewart/siegemaps), based on Sternab's collection.
+Floor plans: [siegemaps](https://github.com/nicktstewart/siegemaps), based on Sternab's collection. The 3D view
+uses [three.js](https://threejs.org/) (MIT, [viewer/vendor/three-LICENSE](viewer/vendor/three-LICENSE)).
 
 MIT licence: see [LICENSE](LICENSE).

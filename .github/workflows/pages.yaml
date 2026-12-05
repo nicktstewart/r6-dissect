@@ -30,11 +30,11 @@ jobs:
         run: |
           sh scripts/build-wasm.sh "$(git rev-parse --short HEAD)"
           mkdir -p _site
-          cp viewer/* _site/
+          cp -r viewer/. _site/
           cp maps/calibration.json _site/
           # Tag the page's files with the commit so browsers never mix cached files across deploys.
           V=$(git rev-parse --short HEAD)
-          sed -i "s/viewer\.css"/viewer.css?v=$V"/; s/viewer\.js"/viewer.js?v=$V"/" _site/index.html
+          sed -i "s/viewer\.css"/viewer.css?v=$V"/; s/viewer\.js"/viewer.js?v=$V"/; s/viewer3d\.js"/viewer3d.js?v=$V"/" _site/index.html
           grep -q "viewer.js?v=$V" _site/index.html
       - uses: actions/upload-pages-artifact@v3
         with:

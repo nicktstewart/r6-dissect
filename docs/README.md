@@ -72,6 +72,7 @@ Topics:
 
 Separate from the format:
 
+- [The 3D view](3d.md): what the viewer's 3D mode draws and from which data, its cameras, and loading a map model built from your own game files.
 - [Map calibration](calibration.md): `maps/calibration.json`, floor plans, the manual calibration tool, and how to
   collect data for a new map.
 

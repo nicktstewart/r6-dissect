@@ -194,3 +194,23 @@ table.ms tr[data-i] { cursor: pointer; }
 table.ms tr[data-i]:hover td { background: var(--bg); }
 td.pos { color: #3a9d5d; }
 td.neg { color: #d33; }
+
+/* 3D view (viewer3d.js) */
+.stage canvas[hidden], #map3d[hidden] { display: none; }
+#map3d { position: absolute; inset: 0; display: block; touch-action: none; }
+.view3d-bar { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; align-items: center; z-index: 3; flex-wrap: wrap; justify-content: flex-end; }
+.view3d-bar .seg { display: flex; }
+.view3d-bar .seg .btn { border-radius: 0; padding: 4px 10px; }
+.view3d-bar .seg .btn:first-child { border-radius: 6px 0 0 6px; }
+.view3d-bar .seg .btn:last-child { border-radius: 0 6px 6px 0; }
+.view3d-bar .seg .btn + .btn { margin-left: -1px; }
+.view3d-bar .btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+.view3d-bar .chk { font-size: 12px; background: rgba(0,0,0,.45); padding: 3px 8px; border-radius: 6px; color: #e6e6e6; }
+.view3d-bar [hidden] { display: none; }
+.labels3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
+.labels3d[hidden] { display: none; }
+.lbl3d { position: absolute; left: 0; top: 0; font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 4px; background: rgba(10,12,16,.72); color: #f2f2f2; border-left: 3px solid; white-space: nowrap; }
+.lbl3d.dead { opacity: .45; text-decoration: line-through; }
+.lbl3d.followed { font-weight: 700; font-size: 12px; }
+.lbl3d[hidden] { display: none; }
+.stage.is3d .floors { top: 10px; }

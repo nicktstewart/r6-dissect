@@ -492,7 +492,8 @@ function buildGadgets(round) {
   for (const e of round.entities || []) {
     if (!e.type || e.type === "dropped weapon") continue;
     const start = (e.placed || e.spawned || {}).time;
-    const endT = (e.removed || e.lastSeen || {}).time;
+    // lastSeen is only the last position update (a static object sends one): an object stays until removed
+    const endT = (e.removed || {}).time;
     if (start == null) continue;
     const samples = (e.samples || []).filter((s) => Number.isFinite(s.x)).map((s) => ({ t: s.time, x: s.x, y: s.y, z: s.z })).sort((a, b) => a.t - b.t);
     const moving = samples.length > 2 && samples.some((s) => Math.hypot(s.x - samples[0].x, s.y - samples[0].y) > 0.5);
@@ -500,7 +501,7 @@ function buildGadgets(round) {
     if (!pos) continue;
     out.push({
       type: e.type, owner: e.owner || e.ownerGuess || "", start, end: endT == null ? Infinity : endT,
-      removed: !!e.removed, pos, samples: moving ? samples : null, fortify: FORTIFY_TYPES.has(e.type),
+      removed: !!e.removed, pos, rotation: e.rotation || null, samples: moving ? samples : null, fortify: FORTIFY_TYPES.has(e.type),
       drone: /drone/i.test(e.type),
     });
   }
@@ -580,6 +581,7 @@ async function showRound(round, name) {
   renderMarks();
   renderLegend();
   if (!sameMap) fitView(); // keep the zoom between rounds of one match
+  if (window.R6V3D) window.R6V3D.round();
   setStatus(`${name}: ${mapName}, round ${round.roundNumber != null ? round.roundNumber + 1 : "?"}, ${state.players.length} players` +
     (cal ? "" : ` (no floor plan for ${mapName} yet: all floors on a 5 m grid)`) +
     (round.matchType && round.matchType.name === "TeamDeathmatch" ? ` · Team Deathmatch: ${state.players.reduce((a, p) => a + (p.lives || 0), 0)} lives followed` : ""));
@@ -650,7 +652,8 @@ function sampleAt(p, t) {
     z: a.z + (b.z - a.z) * f,
     yaw: lerpAngle(a.yaw, b.yaw, f),
     aimYaw: lerpAngle(a.aimYaw, b.aimYaw, f),
-    stance: a.stance,
+    aimPitch: (a.aimPitch || 0) + ((b.aimPitch || 0) - (a.aimPitch || 0)) * f,
+    stance: (a.stance ?? 1) + ((b.stance ?? 1) - (a.stance ?? 1)) * f,
     dead: p.deathTime !== null && t >= p.deathTime,
   };
 }
@@ -1115,6 +1118,7 @@ function draw() {
   updateCard();
   updateFeedCursor();
   updateTip();
+  if (window.R6V3D) window.R6V3D.frame();
 }
 
 function updateClock() {
@@ -1564,3 +1568,6 @@ const roundUrl = new URLSearchParams(location.search).get("round");
 if (roundUrl) {
   fetch(roundUrl).then((r) => r.json()).then((j) => showRound(j, roundUrl.split("/").pop())).catch((e) => setStatus(`Could not open ${roundUrl}: ${e.message}`));
 }
+
+// the 3D view (viewer3d.js, an ES module) reads the round through this
+window.R6V = { state, sampleAt, statusAt, isDead, floorOf, actionAt, colorOf, gadgetPos, draw, seek, setFloor, esc, fmtT, nm, SHOT_SECONDS, EFFECT_SECONDS };
