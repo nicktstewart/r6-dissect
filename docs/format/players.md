@@ -104,6 +104,12 @@ it:
 The recording player's entries start `01 01 [character]` with no header; the parser finds that body through the
 fallback below. With the Y11S4 layout, 9 of 10 players link by slot.
 
+In Team Deathmatch the parser reads the recording player's entries too, as `[u8 type][01][u64 entity]` (`07 01
+[body]` at a respawn, `02 01` or `03 01` and eight zero bytes at a death), or `[type][01][3 bytes][u64 entity]`
+when the type has `0x08` and `0x10` set (`39 01 00 01 01 [body]` in the opening snapshot). On the three local
+rounds they give every life of the recording player, like the other players' slots. Other modes keep the
+fallback.
+
 The parser reads the layout of the replay's version first (Y11S4 from code 10050079). Only when that leaves a
 header player without a body does it try the other layout, and it keeps that one only if it links more players.
 
@@ -116,6 +122,9 @@ header player without a body does it try the other layout, and it keeps that one
 - **Skopos** is never her own body. Her character slot names one of her two shells (kind 482, asset
   `2472B3A5`) and switches between them as she does (for example tick 1 shell A, 259 shell B, 5848 shell A,
   10848 cleared at her death). Shell updates carry the drone bit `0x40`.
+- **Team Deathmatch respawns.** Each respawn spawns a new body. The slot is cleared 0–10 ticks after each death
+  (the [timeline](timeline.md) kill) and names the new body at the respawn, usually 2–4 s later (81 ticks at the
+  shortest). Every slot body of a player is a separate life; see [Lives](entities.md#lives-team-deathmatch).
 - A listed body with no position update (an attacker who had not moved when the recording ended) has only its
   spawn position.
 - After a kill the body keeps updating for 2–12 s (ragdoll), so the last update is not the death. Use the death

@@ -100,8 +100,9 @@ One element per event, sorted by tick:
   `from: "timeline"`. On the local rounds every such row was a suicide, which stays a `Death`.
 - **Team Deathmatch.** The kill feed recycles its rows over the 10-minute round, so "a kill is the first appearance
   of a row" finds only a few kills. For `matchType` Team Deathmatch the kill and death rows of `matchFeedback` are
-  the timeline's kills (`Kill`) and suicides (`Death`), with `from: "timeline"`. Deaths, health and movement still
-  assume one life ([Not yet decoded](open-questions.md)).
+  the timeline's kills (`Kill`) and suicides (`Death`), with `from: "timeline"`. `deaths` then holds every death,
+  one per timeline kill, team kill or suicide ([Kill feed](kill-feed.md#team-deathmatch)); health and movement
+  follow every life ([Health](health.md#respawns-team-deathmatch), [Lives](entities.md#lives-team-deathmatch)).
 
 ## Validation
 

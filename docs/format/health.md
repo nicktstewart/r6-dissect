@@ -75,6 +75,33 @@ Details:
 - No down follows a down without a revive. A headshot kills outright: no headshot kill downed its victim.
 - A whole team dead for one tick and healthy the next (rounds without kills) is not a death.
 
+## Respawns (Team Deathmatch)
+
+The health component belongs to the player, not the body, so it runs through every life. After a death it does
+not go straight back to healthy:
+
+```
+death     state 4 (health 0, or only the state)
++20–40    state 5           seen only here; not named
++~400     state 4
+          state 2 (wounded) sometimes, at the old health
+respawn   state 0 and health = maximum, on the tick the new body is linked; or state 0 first and the health
+          28–53 ticks later; or state 0 alone when the player died at full health (one-shot kills send no
+          health, so it does not change)
+```
+
+Outside Team Deathmatch a dead state that turns back is undone ("not a death", above). In Team Deathmatch the
+parser keeps every death and skips the records after it until the first that sets the state healthy (or boosted)
+or the health above 0. That record is a `respawn` event (`before` 0, `after` the new health) with a timeline
+sample; without the health value the player respawns at full health, and a full-health record within 100 ticks
+is folded into the respawn. `deathTick` is cleared at each respawn, so it is set only when the round ended with
+the player dead. Lethal hits take their source from the timeline kill of the victim nearest the hit (`sourceBy:
+"timeline"`).
+
+On three local rounds every player has one `death` event per timeline death and one `respawn` per death that was
+followed by a life, except the player who left and was replaced: the replacement takes over their player object,
+so the leaver's health also holds the replacement's 5 deaths and the replacement has none.
+
 ## Who dealt the damage
 
 No property names the attacker (all values are scalars), and no record in the events or entity channels

@@ -40,8 +40,8 @@ rows and the header's `endTime`.
 
 | Field | Contents |
 | --- | --- |
-| `movement` | Per player: position, facing, camera aim (yaw, pitch), stance (standing, crouched, prone) on every update, the exact death tick. `postures`: changes of state, gait, lean and aiming down sights (Y11S3+). Skopos follows whichever shell she controls. |
-| `deaths` | Exact death tick per player, from the kill-feed row, scoreboard and team status; `seconds` from the replay's frame time table; the killing hit's damage class, side and body zone (Y11S3+). |
+| `movement` | Per player: position, facing, camera aim (yaw, pitch), stance (standing, crouched, prone) on every update, the exact death tick. `postures`: changes of state, gait, lean and aiming down sights (Y11S3+). Skopos follows whichever shell she controls. In Team Deathmatch a track follows every life (`lives`, `life` on each sample). |
+| `deaths` | Exact death tick per player, from the kill-feed row, scoreboard and team status; `seconds` from the replay's frame time table; the killing hit's damage class, side and body zone (Y11S3+). Every death of a Team Deathmatch round, with killer and life. |
 | `matchFeedback` | Kill feed read from its records: killer, victim, headshot, team kills, weapon hash and name, the loadout slot it came from, exact tick and clock. Plants and disables rebuilt from the replay. |
 | `scoreboard` | Per player: kills, deaths, assists, plants, score, totals before and after the round, score change ticks. |
 | `players[].loadout`, `players[].role` | Exact loadout (primary, secondary, gadgets, drone) with magazine and reserve; attack or defense side. |
@@ -61,7 +61,9 @@ rows and the header's `endTime`.
 `{tick, phase, clock, time, x, y, z, yaw, aimYaw, aimPitch, stance}`. Positions are in metres. `clock` is
 the in-game timer, `time` the seconds since the action phase began (negative in prep). Angles are in
 degrees, yaw counterclockwise from +X. `stance` is 1 standing, 0 crouched, -1 prone. Samples are sent on
-change, so hold the last one through gaps. Tracks stop at the exact death tick.
+change, so hold the last one through gaps. Tracks stop at the exact death tick. In Team Deathmatch a track
+holds every life: `lives` lists each life's body, start, end, death and deploy ticks, and each sample's `life`
+says where to break the trail ([Lives](docs/format/entities.md#lives-team-deathmatch)).
 
 ## Accuracy
 

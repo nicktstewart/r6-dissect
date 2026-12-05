@@ -9,8 +9,11 @@ with the context.
   ([Frame time table](overview.md#frame-time-table)).
 - In the [timeline](timeline.md): the seat's `image` and `side`, the `source` fields, defuser action 7, and why
   disables have no event.
-- Team Deathmatch (respawns): kills come from the timeline, but deaths (`deaths`), health and movement tracks still
-  assume one life per player.
+- Team Deathmatch (respawns): a player who leaves during the round and the player who takes their place share one
+  scoreboard row and one health component, both under the leaver's name ([Kill feed](kill-feed.md#team-deathmatch)).
+  State 5 of the health component, seen only while waiting to respawn, is not named
+  ([Health](health.md#respawns-team-deathmatch)). The other checks that use a player's death (who could have shot,
+  melee and rappel spans) take their last death in Team Deathmatch, not the life at the tick.
 
 - The version bytes between the `"dissect"` magic and the header properties ([File layout](overview.md#magic-and-version-bytes)).
 - The bytes between zstd frames in chunked files.
