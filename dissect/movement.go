@@ -43,6 +43,9 @@ type MovementSample struct {
 	// Stance is the posture (aim.go): 1 standing, 0 crouched, −1 prone or downed (health tells which),
 	// in between while changing.
 	Stance float32 `json:"stance"`
+	// Speed is the horizontal speed in m/s from the animation table (weapons.go: animSpeed, Y11S3 and
+	// Y11S4), the last value at the sample; absent when 0 or unknown.
+	Speed float32 `json:"speed,omitempty"`
 	// Entity is the body this sample comes from, set only for players with several bodies (Skopos, and
 	// every player who respawned in Team Deathmatch).
 	Entity uint64 `json:"entity,omitempty"`
@@ -126,6 +129,7 @@ func (r *Reader) readMovement() {
 	yaw := make(map[uint64]float32, len(owners))
 	aim := make(map[uint64][2]float32, len(owners))
 	stance := make(map[uint64]float32, len(owners))
+	speed := make(map[uint64]float32, len(owners))
 	for entity := range owners {
 		stance[entity] = 1 // standing until the first posture value
 	}
@@ -176,6 +180,9 @@ func (r *Reader) readMovement() {
 			stance[entity] = s
 		}
 		if h, sc := animBlob(r.b, body, end); h >= 0 {
+			if v, ok := animSpeed(r.b, h, sc); ok {
+				speed[entity] = v
+			}
 			if tick := tickAt(i); tick >= 0 {
 				p := decodePosture(r.b, h, sc)
 				if key := entity; !multi || controlled(control, tick) == entity {
@@ -256,7 +263,7 @@ func (r *Reader) readMovement() {
 		phase, timer, elapsed := clock.at(tick)
 		sample := MovementSample{
 			Tick: tick, Phase: phase, Clock: timer, Time: elapsed, X: x, Y: y, Z: z, Yaw: yaw[entity],
-			AimYaw: aim[entity][0], AimPitch: aim[entity][1], Stance: stance[entity],
+			AimYaw: aim[entity][0], AimPitch: aim[entity][1], Stance: stance[entity], Speed: speed[entity],
 		}
 		if multi {
 			sample.Entity = entity
@@ -300,6 +307,7 @@ func (r *Reader) readMovement() {
 	r.readPings(clock, owners)
 	r.readDecals(clock, owners)
 	r.readReloads(clock)
+	r.readWeapons(clock, owners)
 }
 
 // lifeDeathSlack is how many ticks a death may come after its life's end (the slot cleared) and still

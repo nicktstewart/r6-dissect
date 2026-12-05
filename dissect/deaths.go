@@ -180,6 +180,7 @@ type PlayerDeath struct {
 	HitSide   string `json:"hitSide,omitempty"`
 	HitZone   int    `json:"hitZone,omitempty"`
 	HitHead   bool   `json:"hitHead,omitempty"`
+	HitRegion string `json:"hitRegion,omitempty"` // head, arm, torso, pelvis or leg (weapons.go: hitRegion)
 }
 
 // teamStatusEntry is a player entry in the team status channel: [u64 player ID][u8 status][u8 flags]
