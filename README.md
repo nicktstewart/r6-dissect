@@ -105,10 +105,17 @@ or by dropping it on the map. The first round opens as soon as it is parsed (a f
 parse in the background in Web Workers, and a round strip shows each round's score and winning side. `[`
 and `]` (or Page Up and Page Down) step between rounds, keeping the zoom.
 
+Rounds are grouped by match ID, so a match a reconnect split across several folders plays as one match, and
+dropping a folder of many matches gives a match picker. A round whose recording ended before its result takes
+the result from the next round's score (dashed) or is marked cut. **Match stats** shows per-player kills,
+deaths, assists, headshot share, opening kills and deaths, and KOST across the parsed rounds, plus each round's
+winner, how they won, site and opening kill.
+
 It draws each player with team colour, aim line (longer while aiming down sights, with a tick on the leaning
 side), stance (dot size), health ring, reload arc, downed and dead markers, name and operator, with 5-second
 trails. Map layers add kill lines from killer to victim, pings, gadgets and moving drones with their owners,
-plant and disable spots, blood, and optionally bullet holes and reinforcements; hover any of them for details.
+plant and disable spots, blood, and optionally bullet holes, reinforcements and a whole-round heatmap (of the
+followed player, or everyone); hover any of them for details.
 The side panel shows the round (mode, site, winner and how they won, bans), each player's health, state and
 kills so far, a card for the followed player (loadout, damage taken, reloads, kills, how they died) and an
 event feed of kills (weapon, headshot, team kill), downs, revives and defuser completions, also marked on the

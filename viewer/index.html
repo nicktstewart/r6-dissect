@@ -18,14 +18,17 @@
   <a class="link" href="https://github.com/nicktstewart/r6-dissect">GitHub</a>
 </header>
 <nav id="rounds" class="rounds" hidden aria-label="Rounds">
+  <select id="matchSelect" class="match-select" hidden title="Matches in what you opened"></select>
   <span id="matchScore" class="match-score"></span>
   <div id="roundList" class="round-list"></div>
+  <button id="statsBtn" class="btn" title="Per-player totals and round results">Match stats</button>
 </nav>
 <main class="layout">
   <section class="stage">
     <div id="floors" class="floors"></div>
     <canvas id="map"></canvas>
     <div id="tip" class="tip" hidden></div>
+    <div id="matchStats" class="match-stats" hidden></div>
     <div id="legend" class="legend" hidden></div>
     <div id="drop" class="drop">
       <p><strong>Drop a match folder, or a .rec or .json, here</strong></p>
@@ -57,6 +60,7 @@
       <label><input id="fortify" type="checkbox"> Reinforcements and barricades</label>
       <label><input id="bullets" type="checkbox"> Bullet holes</label>
       <label><input id="blood" type="checkbox" checked> Blood</label>
+      <label><input id="heatmap" type="checkbox"> Heatmap (whole round; followed player)</label>
     </div>
     <p class="hint">Space play · ← → 1 s · , . 0.1 s · [ ] round · 1–9 floor · click a player to follow · double-click to fit</p>
   </aside>

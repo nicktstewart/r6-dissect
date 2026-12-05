@@ -25,7 +25,7 @@ const WIN_LABELS = {
   KilledOpponents: "eliminated the other team", Time: "ran out the clock", DefusedBomb: "the defuser went off",
   DisabledDefuser: "disabled the defuser",
 };
-const LAYER_IDS = ["trails", "aim", "names", "others", "killLines", "pings", "gadgets", "fortify", "bullets", "blood"];
+const LAYER_IDS = ["trails", "aim", "names", "others", "killLines", "pings", "gadgets", "fortify", "bullets", "blood", "heatmap"];
 const FORTIFY_TYPES = new Set(["reinforcement", "barricade", "hatch cover", "hatch reinforcement"]);
 const imageCache = new Map();
 
@@ -101,8 +101,12 @@ function pump() {
 
 // ---------- match: one or more rounds ----------
 
-// match.rounds: {file, label, number, status: queued|parsing|done|error, json, summary, error}
-const match = { rounds: [], current: -1, token: 0 };
+// match.rounds: {file, label, number, prefix, status: queued|parsing|done|error, json, summary, error}.
+// Rounds group into matches by the header's match ID: a client that reconnects saves the rest of a match
+// in new folders, so one match can span several Match-… prefixes (docs/format/header.md).
+const match = { rounds: [], current: -1, token: 0, group: null };
+const UNNAMED = "(unnamed)";
+const nm = (n) => (n === "" ? UNNAMED : n || "");
 
 function roundNumberOf(name) {
   const m = /-R(\d+)\.(rec|json)$/i.exec(name);
@@ -112,8 +116,8 @@ function roundNumberOf(name) {
 function openFiles(files) {
   const rounds = [...files]
     .filter((f) => /\.(rec|json)$/i.test(f.name))
-    .map((f) => ({ file: f, number: roundNumberOf(f.name), status: "queued", json: null, summary: null }))
-    .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || a.file.name.localeCompare(b.file.name));
+    .map((f) => ({ file: f, number: roundNumberOf(f.name), prefix: f.name.replace(/-R\d+\.(rec|json)$/i, ""), status: "queued", json: null, summary: null }))
+    .sort((a, b) => a.prefix.localeCompare(b.prefix) || (a.number ?? 1e9) - (b.number ?? 1e9) || a.file.name.localeCompare(b.file.name));
   if (!rounds.length) {
     setStatus("No .rec or .json files there. Open a round replay, several rounds, or a match folder.");
     return;
@@ -122,6 +126,8 @@ function openFiles(files) {
   const token = ++match.token;
   match.rounds = rounds;
   match.current = -1;
+  match.group = groupKey(rounds[0]);
+  $("matchStats").hidden = true;
   renderRounds();
   setStatus(rounds.length > 1 ? `Parsing ${rounds.length} rounds in the browser…` : `Parsing ${rounds[0].file.name} in the browser…`);
   // Rounds queue in order, so the first one is ready first; the rest fill the round strip as they finish.
@@ -159,10 +165,81 @@ function loadRound(r, token) {
 
 function cleanName(s) { return (s || "").replace(/​/g, "").trim(); }
 
+// summarize keeps what the round strip and the match stats need, so a round's full JSON is parsed again
+// only when it is shown.
 function summarize(round) {
-  const teams = (round.teams || []).map((t) => ({ name: cleanName(t.name), score: t.score, won: t.won, role: t.role, how: t.winCondition }));
+  const teams = (round.teams || []).map((t) => ({ name: cleanName(t.name), score: t.score, start: t.startingScore, won: t.won, role: t.role, how: t.winCondition }));
   const winner = teams.find((t) => t.won);
-  return { site: cleanName(round.site), teams, winnerRole: winner ? winner.role : null, how: winner ? winner.how : null };
+  const present = (round.players || []).filter((p) => !p.replacedBy);
+  const kills = (round.matchFeedback || []).filter((u) => typeName(u) === "Kill")
+    .map((u) => ({ k: nm(u.username ?? ""), v: nm(u.target ?? ""), hs: !!u.headshot, s: u.seconds || 0, tick: u.tick || 0 }))
+    .sort((a, b) => a.tick - b.tick);
+  const team = new Map(present.map((p) => [nm(p.username ?? ""), p.teamIndex]));
+  const dead = new Set((round.deaths || []).map((d) => nm(d.username ?? "")));
+  for (const k of kills) dead.add(k.v);
+  const planters = new Set((round.defuserActions || []).filter((a) => a.kind === "plant" && a.completed).map((a) => nm(a.player ?? "")));
+  const board = new Map((round.scoreboard || []).map((b) => [nm(b.username ?? ""), b]));
+  const enemyKills = kills.filter((k) => team.has(k.k) && team.has(k.v) && team.get(k.k) !== team.get(k.v));
+  const first = enemyKills[0];
+  const players = present.map((p) => {
+    const name = nm(p.username ?? "");
+    const mine = enemyKills.filter((k) => k.k === name);
+    const died = dead.has(name);
+    const death = kills.find((k) => k.v === name);
+    // traded: a teammate killed the killer within 5 s (frame seconds; Y11S2+)
+    const traded = !!death && death.s > 0 && enemyKills.some((k) => k.v === death.k && team.get(k.k) === p.teamIndex && k.s >= death.s && k.s - death.s <= 5);
+    const b = board.get(name);
+    const assists = b ? Math.max(0, b.end.assists - b.start.assists) : 0;
+    return {
+      name, team: p.teamIndex, op: p.operator ? p.operator.name : "", kills: mine.length, hs: mine.filter((k) => k.hs).length,
+      deaths: died ? 1 : 0, assists, entryKill: !!first && first.k === name, entryDeath: !!first && first.v === name,
+      kost: mine.length > 0 || assists > 0 || !died || traded || planters.has(name),
+    };
+  });
+  return {
+    site: cleanName(round.site), teams, winnerRole: winner ? winner.role : null, how: winner ? winner.how : null,
+    matchID: round.matchID || "", number: round.roundNumber, map: round.map ? round.map.name : "", mode: round.gamemode ? round.gamemode.name : "",
+    matchType: round.matchType ? round.matchType.name : "", inferred: !!round.resultInferred, players,
+    firstBlood: first ? `${first.k} ▸ ${first.v}` : "",
+  };
+}
+
+// groupKey is a round's match: its match ID once parsed (shared by the other rounds of its folder),
+// else its file prefix.
+function groupKey(r) {
+  if (r.summary && r.summary.matchID) return r.summary.matchID;
+  const sib = match.rounds.find((o) => o.prefix === r.prefix && o.summary && o.summary.matchID);
+  return sib ? sib.summary.matchID : r.prefix;
+}
+
+// groupRounds returns the indexes of a match's rounds in round order.
+function groupRounds(key = match.group) {
+  const idx = match.rounds.map((r, i) => i).filter((i) => groupKey(match.rounds[i]) === key);
+  const num = (i) => { const r = match.rounds[i]; return r.summary && r.summary.number != null ? r.summary.number : (r.number ?? 1) - 1; };
+  return idx.sort((a, b) => num(a) - num(b) || a - b);
+}
+
+function groupKeys() {
+  const keys = [];
+  for (const r of match.rounds) { const k = groupKey(r); if (!keys.includes(k)) keys.push(k); }
+  return keys;
+}
+
+// resultOf gives a round's winner, inferring it from the next round's starting scores when the
+// recording ended before the result.
+function resultOf(i, order) {
+  const s = match.rounds[i].summary;
+  if (!s) return null;
+  const w = s.teams.findIndex((t) => t.won);
+  if (w >= 0) return { team: w, role: s.teams[w].role, inferred: s.inferred, how: s.how };
+  const next = match.rounds[order[order.indexOf(i) + 1]];
+  const n = next && next.summary;
+  if (n && n.teams.length === 2 && s.teams.length === 2) {
+    for (let k = 0; k < 2; k++) {
+      if (n.teams[k].start === s.teams[k].score + 1 && n.teams[1 - k].start === s.teams[1 - k].score) return { team: k, role: s.teams[k].role, inferred: true };
+    }
+  }
+  return { team: -1, cut: s.mode !== "TeamDeathmatchMode" };
 }
 
 async function selectRound(i) {
@@ -193,37 +270,74 @@ function updateMatchStatus() {
   const done = match.rounds.filter((r) => r.status === "done" || r.status === "error").length;
   const r = match.rounds[match.current];
   if (!r) return;
-  const base = `${r.label} of ${match.rounds.length}: ${state.round.map.name}, ${cleanName(state.round.site)}`;
+  const order = groupRounds();
+  const base = `${roundLabel(r)} (${order.indexOf(match.current) + 1} of ${order.length}): ${state.round.map.name}, ${cleanName(state.round.site)}`;
   const grid = state.floors.length === 1 && state.floors[0].grid ? " · no floor plan yet: all floors on a 5 m grid" : "";
   setStatus((done < match.rounds.length ? `${base} · parsed ${done}/${match.rounds.length} rounds…` : base) + grid);
 }
 
+function roundLabel(r) {
+  return r.summary && r.summary.number != null ? `R${r.summary.number + 1}` : r.label;
+}
+
+function matchTitle(key) {
+  const rs = match.rounds.filter((r) => groupKey(r) === key);
+  const s = (rs.find((r) => r.summary) || {}).summary;
+  const when = (rs[0].prefix.match(/(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})/) || []).slice(1);
+  const order = groupRounds(key);
+  const last = order.map((i) => match.rounds[i]).reverse().find((r) => r.summary);
+  const score = last && last.summary.teams.length === 2 ? ` ${last.summary.teams[0].score}–${last.summary.teams[1].score}` : "";
+  return `${when.length ? `${when[0]} ${when[1]}:${when[2]}` : rs[0].prefix} · ${s ? `${s.map} · ${s.matchType}` : "parsing…"}${score} · ${rs.length} round${rs.length === 1 ? "" : "s"}`;
+}
+
 function renderRounds() {
   const nav = $("rounds");
+  const keys = groupKeys();
+  if (match.current >= 0 && match.rounds[match.current]) match.group = groupKey(match.rounds[match.current]); // follows a prefix turning into a match ID
+  else if (!keys.includes(match.group) && keys.length) match.group = keys[0];
+  const order = groupRounds();
   nav.hidden = match.rounds.length < 2;
   if (nav.hidden) return;
+  const sel = $("matchSelect");
+  sel.hidden = keys.length < 2;
+  if (!sel.hidden) {
+    sel.innerHTML = keys.map((k) => `<option value="${esc(k)}"${k === match.group ? " selected" : ""}>${esc(matchTitle(k))}</option>`).join("");
+  }
   // Match score from the last parsed round (team 0 and team 1 keep their index across rounds).
-  const last = [...match.rounds].reverse().find((r) => r.summary);
+  const last = order.map((i) => match.rounds[i]).reverse().find((r) => r.summary);
   const head = $("matchScore");
   const t = last && last.summary.teams;
   head.textContent = t && t.length === 2 ? `${t[0].name} ${t[0].score} – ${t[1].score} ${t[1].name}` : "Match";
   const list = $("roundList");
   list.innerHTML = "";
-  match.rounds.forEach((r, i) => {
+  for (const i of order) {
+    const r = match.rounds[i];
     const b = document.createElement("button");
     b.className = "round";
     b.setAttribute("aria-pressed", String(i === match.current));
     const s = r.summary;
-    const score = s && s.teams.length === 2 ? `${s.teams[0].score}–${s.teams[1].score}` : r.status === "error" ? "error" : "…";
+    const res = resultOf(i, order);
+    const bump = (k) => (res && res.inferred && !s.inferred && res.team === k ? 1 : 0); // the result the header missed
+    const score = s && s.teams.length === 2 ? `${s.teams[0].score + bump(0)}–${s.teams[1].score + bump(1)}` : r.status === "error" ? "error" : "…";
     b.innerHTML = `<span class="rl"></span><span class="rs"></span>`;
-    b.children[0].textContent = r.label;
-    b.children[1].textContent = score;
-    if (s && s.winnerRole) b.style.setProperty("--win", TEAM_COLORS[s.winnerRole] || "transparent");
-    b.title = s ? `${r.label}: ${s.site}${s.winnerRole ? ` · ${s.winnerRole} won` : ""}${s.how && WIN_LABELS[s.how] ? ` (${WIN_LABELS[s.how]})` : ""}`
+    b.children[0].textContent = roundLabel(r);
+    b.children[1].textContent = res && res.cut ? "cut" : score;
+    if (res && res.role) b.style.setProperty("--win", TEAM_COLORS[res.role] || "transparent");
+    if (res && res.inferred) b.classList.add("inferred");
+    if (res && res.cut) b.classList.add("cut");
+    b.title = s ? `${roundLabel(r)}: ${s.site}${res && res.role ? ` · ${res.role} won${res.inferred ? " (from the next round's score: the recording ended early)" : ""}` : ""}` +
+      `${s.how && WIN_LABELS[s.how] ? ` (${WIN_LABELS[s.how]})` : ""}${res && res.cut ? " · the recording ended before the result" : ""}`
       : r.status === "error" ? r.error : `${r.label}: parsing`;
     b.onclick = () => selectRound(i);
     list.appendChild(b);
-  });
+  }
+  if (!$("matchStats").hidden) renderMatchStats();
+}
+
+function stepRound(d) {
+  const order = groupRounds();
+  const k = order.indexOf(match.current);
+  if (k >= 0 && order[k + d] !== undefined) selectRound(order[k + d]);
 }
 
 // Collects files from a drop, walking into folders.
@@ -287,17 +401,17 @@ const typeName = (u) => (u.type && (u.type.name || u.type)) || "";
 
 function buildPlayers(round, tickTime) {
   const headerPlayers = round.players || [];
-  const deaths = new Map((round.deaths || []).map((d) => [d.username, d]));
-  const health = new Map((round.health || []).map((h) => [h.username, h]));
-  const board = new Map((round.scoreboard || []).map((s) => [s.username, s]));
+  const deaths = new Map((round.deaths || []).map((d) => [d.username || "", d]));
+  const health = new Map((round.health || []).map((h) => [h.username || "", h]));
+  const board = new Map((round.scoreboard || []).map((s) => [s.username || "", s]));
   const players = round.movement.map((m) => {
-    const hp = headerPlayers.find((p) => p.username === m.username) || {};
+    const hp = headerPlayers.find((p) => (p.username || "") === (m.username || "") && !p.replacedBy) || {};
     const team = hp.role || teamRole(round, m.teamIndex);
     const samples = m.samples.slice().sort((a, b) => a.time - b.time);
-    const h = health.get(m.username);
-    const d = deaths.get(m.username);
+    const h = health.get(m.username || "");
+    const d = deaths.get(m.username || "");
     return {
-      name: m.username || "(no name)",
+      name: nm(m.username || ""),
       team,
       color: TEAM_COLORS[team] || NEUTRAL,
       op: hp.operator ? hp.operator.name : "",
@@ -309,9 +423,9 @@ function buildPlayers(round, tickTime) {
       health: h ? (h.timeline || []).map((x) => ({ t: tickTime(x.tick), hp: x.health, max: x.max, state: x.state })).sort((a, b) => a.t - b.t) : [],
       damage: h ? (h.events || []).filter((e) => e.type === "damage").map((e) => ({ t: tickTime(e.tick), amount: e.amount, source: e.source, weapon: e.weaponName, headshot: e.headshot })) : [],
       postures: (m.postures || []).map((p) => ({ t: p.time, state: p.state || "", gait: p.gait || 0, lean: p.lean || 0, ads: !!p.ads })).sort((a, b) => a.t - b.t),
-      reloads: (round.reloads || []).filter((r) => r.username === m.username)
+      reloads: (round.reloads || []).filter((r) => (r.username || "") === (m.username || ""))
         .map((r) => ({ t0: r.start.time, t1: r.end ? r.end.time : Infinity, weapon: r.weaponName || r.slot, refilled: r.refilled })),
-      board: board.get(m.username) || null,
+      board: board.get(m.username || "") || null,
     };
   });
   players.sort((a, b) => (a.team === b.team ? a.name.localeCompare(b.name) : a.team === "Attack" ? -1 : 1));
@@ -327,13 +441,13 @@ function buildEvents(round, tickTime) {
     if (typeName(u) !== "Kill") continue;
     killed.add(u.target + "@" + u.tick);
     ev.push({
-      kind: "kill", t: tickTime(u.tick), actor: u.username || "", target: u.target, weapon: u.weaponName || "",
+      kind: "kill", t: tickTime(u.tick), actor: nm(u.username ?? ""), target: nm(u.target ?? ""), weapon: u.weaponName || "",
       headshot: !!u.headshot, credited: u.creditedTo || "", from: u.from || "",
     });
   }
   for (const d of round.deaths || []) {
-    if (ev.some((e) => e.kind === "kill" && e.target === d.username)) continue;
-    ev.push({ kind: "kill", t: tickTime(d.tick), actor: "", target: d.username, weapon: "", headshot: !!d.hitHead });
+    if (ev.some((e) => e.kind === "kill" && e.target === nm(d.username ?? ""))) continue;
+    ev.push({ kind: "kill", t: tickTime(d.tick), actor: "", target: nm(d.username ?? ""), weapon: "", headshot: !!d.hitHead });
   }
   for (const e of round.timeline || []) {
     if (e.type === "down" || e.type === "revive") ev.push({ kind: e.type, t: tickTime(e.tick), actor: e.actor || "", target: e.target || "" });
@@ -345,7 +459,7 @@ function buildEvents(round, tickTime) {
   // the death record's hit details go on the kill
   for (const e of ev) {
     if (e.kind !== "kill") continue;
-    const d = (round.deaths || []).find((x) => x.username === e.target);
+    const d = (round.deaths || []).find((x) => nm(x.username ?? "") === e.target);
     if (d) { e.hitZone = d.hitHead ? "head" : d.hitZone != null ? "body" : ""; e.hitSide = d.hitSide || ""; e.hitDamage = d.hitDamage || ""; }
   }
   return ev.sort((a, b) => a.t - b.t);
@@ -390,6 +504,7 @@ async function showRound(round, name) {
   state.decals = (round.decals || []).filter((d) => d.type === "bullet" || d.type === "blood" || d.type === "bloodTrail")
     .map((d) => ({ t: d.time, type: d.type, pos: d.position, surface: d.surface || "" })).sort((a, b) => a.t - b.t);
   state.gadgets = buildGadgets(round);
+  state.heat = null;
 
   const all = state.players.filter((p) => p.samples.length).flatMap((p) => [p.samples[0].time, p.samples[p.samples.length - 1].time]);
   state.tMin = Math.min(...all);
@@ -567,6 +682,45 @@ function hit(x, y, r, html) { state.hits.push({ x, y, r, html }); }
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const nameHTML = (n) => n ? `<b style="color:${colorOf(n)}">${esc(n)}</b>` : "<i>unknown</i>";
+
+// drawHeatmap draws where players stood over the whole round on this floor (the followed player only
+// when one is followed), from a cached offscreen canvas.
+function drawHeatmap(floor) {
+  const key = `${state.floor}|${state.follow || ""}`;
+  if (!state.heat || state.heat.key !== key) state.heat = { key, canvas: buildHeatmap(floor) };
+  ctx.globalAlpha = 0.85;
+  ctx.drawImage(state.heat.canvas, 0, 0);
+  ctx.globalAlpha = 1;
+}
+
+function buildHeatmap(floor) {
+  const w = floor.img ? floor.img.width : floor.width, h = floor.img ? floor.img.height : floor.height;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  g.globalCompositeOperation = "lighter";
+  const ppm = Math.hypot(floor.matrix[0][0], floor.matrix[1][0]) || 20; // image px per metre
+  const r = 1.2 * ppm;
+  const players = state.follow ? state.players.filter((p) => p.name === state.follow) : state.players;
+  for (const p of players) {
+    const rgb = p.team === "Attack" ? "232,116,44" : p.team === "Defense" ? "47,143,224" : "160,160,160";
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, r);
+    grad.addColorStop(0, `rgba(${rgb},${state.follow ? 0.22 : 0.12})`);
+    grad.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = grad;
+    let lastT = -1e9;
+    for (const q of p.samples) {
+      if (q.time - lastT < 0.25) continue; // about 4 per second, so standing still and moving weigh by time
+      if (p.deathTime !== null && q.time > p.deathTime) break;
+      lastT = q.time;
+      if (floorOf(q.z) !== state.floor) continue;
+      const [x, y] = worldToImage(floor, q.x, q.y);
+      g.setTransform(1, 0, 0, 1, x, y);
+      g.fillRect(-r, -r, 2 * r, 2 * r);
+    }
+  }
+  return c;
+}
 
 function drawDecals(floor, px, o) {
   if (!o.bullets && !o.blood) return;
@@ -809,6 +963,7 @@ function draw() {
   if (floor.grid) drawGrid(floor, px);
 
   const o = opts();
+  if (o.heatmap) drawHeatmap(floor);
   drawDecals(floor, px, o);
   drawGadgets(floor, px, o);
   drawDefuser(floor, px);
@@ -1089,6 +1244,65 @@ function renderLegend() {
   el.hidden = false;
 }
 
+// ---------- match stats ----------
+
+function renderMatchStats() {
+  const el = $("matchStats");
+  const order = groupRounds();
+  const rounds = order.map((i) => match.rounds[i]).filter((r) => r.summary);
+  if (!rounds.length) { el.innerHTML = "<p class='m'>No round parsed yet.</p>"; return; }
+  const last = rounds[rounds.length - 1].summary;
+  const teamNames = last.teams.map((t) => t.name);
+  const agg = new Map();
+  for (const r of rounds) {
+    for (const p of r.summary.players) {
+      const a = agg.get(p.name) || { name: p.name, team: p.team, ops: [], rounds: 0, kills: 0, deaths: 0, assists: 0, hs: 0, ek: 0, ed: 0, kost: 0 };
+      a.rounds++; a.kills += p.kills; a.deaths += p.deaths; a.assists += p.assists; a.hs += p.hs;
+      a.ek += p.entryKill ? 1 : 0; a.ed += p.entryDeath ? 1 : 0; a.kost += p.kost ? 1 : 0; a.team = p.team;
+      if (p.op && !a.ops.includes(p.op)) a.ops.push(p.op);
+      agg.set(p.name, a);
+    }
+  }
+  const tdm = last.mode === "TeamDeathmatchMode";
+  const rows = [...agg.values()].sort((a, b) => a.team - b.team || b.kills - a.kills || a.deaths - b.deaths);
+  const pct = (n, d) => (d ? `${Math.round((100 * n) / d)}%` : "–");
+  let html = `<div class="ms-head"><b>${esc(teamNames[0] || "Team 0")} ${last.teams[0] ? last.teams[0].score : ""} – ${last.teams[1] ? last.teams[1].score : ""} ${esc(teamNames[1] || "Team 1")}</b>` +
+    `<span class="m">${esc(last.map)} · ${esc(last.matchType)} · ${rounds.length} round${rounds.length === 1 ? "" : "s"} parsed</span>` +
+    `<button class="btn" id="msClose">Close</button></div>`;
+  html += `<table class="ms"><thead><tr><th>Player</th><th>Operators</th><th title="Kills">K</th><th title="Deaths">D</th><th title="Kills minus deaths">±</th>` +
+    `<th title="Assists">A</th><th title="Headshot kills">HS</th>${tdm ? "" : `<th title="Opening kills – opening deaths">Entry</th><th title="Rounds with a kill, assist, plant, survival or being traded within 5 s">KOST</th>`}<th title="Rounds played">Rds</th></tr></thead><tbody>`;
+  let lastTeam = null;
+  for (const a of rows) {
+    if (a.team !== lastTeam) {
+      html += `<tr class="ms-team"><td colspan="${tdm ? 7 : 9}">${esc(teamNames[a.team] || `Team ${a.team}`)}</td></tr>`;
+      lastTeam = a.team;
+    }
+    const color = TEAM_COLORS[(last.teams[a.team] || {}).role] || NEUTRAL;
+    const pm = a.kills - a.deaths;
+    html += `<tr><td><span class="swatch" style="background:${color}"></span>${esc(a.name)}</td><td class="m">${esc(a.ops.join(", "))}</td>` +
+      `<td>${a.kills}</td><td>${a.deaths}</td><td class="${pm > 0 ? "pos" : pm < 0 ? "neg" : ""}">${pm > 0 ? "+" : ""}${pm}</td><td>${a.assists}</td><td>${pct(a.hs, a.kills)}</td>` +
+      `${tdm ? "" : `<td>${a.ek}–${a.ed}</td><td>${pct(a.kost, a.rounds)}</td>`}<td>${a.rounds}</td></tr>`;
+  }
+  html += "</tbody></table>";
+  if (!tdm) {
+    html += `<table class="ms rounds-table"><thead><tr><th>Round</th><th>Winner</th><th>How</th><th>Site</th><th>Opening kill</th></tr></thead><tbody>`;
+    for (const i of order) {
+      const r = match.rounds[i];
+      if (!r.summary) continue;
+      const res = resultOf(i, order) || {};
+      const s = r.summary;
+      const who = res.team >= 0 ? `<span style="color:${TEAM_COLORS[res.role] || NEUTRAL}">${esc(s.teams[res.team].name)} (${esc(res.role || "")})</span>${res.inferred ? ' <span class="m" title="The recording ended early; from the next round\'s score">inferred</span>' : ""}`
+        : '<span class="m">recording ended early</span>';
+      html += `<tr data-i="${i}"><td>${roundLabel(r)}</td><td>${who}</td><td class="m">${esc(WIN_LABELS[s.how] || "")}</td><td>${esc(s.site)}</td><td class="m">${esc(s.firstBlood)}</td></tr>`;
+    }
+    html += "</tbody></table>";
+  }
+  html += `<p class="m">Kills, deaths and headshots from the kill feed; assists from the scoreboard. Players who left are counted for the rounds they played.</p>`;
+  el.innerHTML = html;
+  $("msClose").onclick = () => { el.hidden = true; };
+  for (const tr of el.querySelectorAll("tr[data-i]")) tr.onclick = () => { el.hidden = true; selectRound(Number(tr.dataset.i)); };
+}
+
 // ---------- interaction ----------
 
 function seek(t) {
@@ -1129,6 +1343,8 @@ for (const id of ["file", "folder"]) {
   $(id).addEventListener("change", (e) => { if (e.target.files.length) openFiles(e.target.files); e.target.value = ""; });
 }
 $("play").addEventListener("click", () => togglePlay());
+$("matchSelect").addEventListener("change", (e) => { const order = groupRounds(e.target.value); if (order.length) selectRound(order[0]); });
+$("statsBtn").addEventListener("click", () => { const el = $("matchStats"); el.hidden = !el.hidden; if (!el.hidden) renderMatchStats(); });
 $("time").addEventListener("input", (e) => seek(Number(e.target.value)));
 for (const id of LAYER_IDS) $(id).addEventListener("change", () => { saveLayers(); draw(); });
 for (const c of $("feedFilter").querySelectorAll("input")) c.addEventListener("change", () => { if (state.round) { renderFeed(); updateFeedCursor(); } });
@@ -1140,9 +1356,9 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "ArrowLeft") { e.preventDefault(); seek(state.t - 1); }
   if (e.code === "Period") seek(state.t + 0.1);
   if (e.code === "Comma") seek(state.t - 0.1);
-  if (e.code === "BracketRight" || e.code === "PageDown") selectRound(match.current + 1);
-  if (e.code === "BracketLeft" || e.code === "PageUp") selectRound(match.current - 1);
-  if (e.code === "Escape") { state.follow = null; draw(); }
+  if (e.code === "BracketRight" || e.code === "PageDown") stepRound(1);
+  if (e.code === "BracketLeft" || e.code === "PageUp") stepRound(-1);
+  if (e.code === "Escape") { if (!$("matchStats").hidden) $("matchStats").hidden = true; else { state.follow = null; draw(); } }
   if (/^Digit[1-9]$/.test(e.code)) { const i = Number(e.code.slice(5)) - 1; if (i < state.floors.length) { state.follow = null; setFloor(i); } }
 });
 
