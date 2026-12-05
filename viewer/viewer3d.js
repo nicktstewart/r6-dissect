@@ -1258,8 +1258,8 @@ function openingOf(cls, h, width) {
 // - inputs weaker than 100 only break glass and barricades, and cuts on furniture and glass are left out;
 // - studs and joists break only under inputs of strength 1000 and more (shotguns, grenades, charges);
 // - an object the replay marks collapsed opens whole: the panel it is, or the panel it lies in.
-// Cuts on reinforcements open them (the game makes them only for hard breaches); a hard breach the replay has
-// no cut for still opens by the rules.
+// Cuts of hard breaches (strength 1000000 and more) open reinforcements; a hard breach the replay has no cut for
+// still opens by the rules.
 function recordCuts(cuts, r, low) {
   const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
   const byId = new Map(view.panels.map((pn) => [String(pn.entity), pn]));
@@ -1304,6 +1304,9 @@ function recordCuts(cuts, r, low) {
     if (!inp) continue;
     const strength = Math.max(...(inp.strength || [0]));
     if (strength < 100) continue;
+    // reinforcements take cuts from bullets and impact grenades too (strength 100000 at most), but only hard
+    // breaches (1000000 and more: Exothermic, Hard Breach) open them
+    if (onReinforcement && strength < 1e6) continue;
     if (onReinforcement) reinforced.push(c.position);
     const pn = onReinforcement ? null : panelOf(c.object, c.position);
     if (pn && (pn.shape === "window" || pn.shape === "decor")) continue;
