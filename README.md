@@ -139,8 +139,9 @@ to jump to it. Team Deathmatch rounds follow every life: players respawn, and th
 - the replay's wall holes as they open, and reinforcements and barricades as placed;
 - players with their stance and aim, and shots, explosions and breaches.
 
-The cameras are free orbit, follow, eyes (the followed player's view along their aim) and top. Floors above the one you pick are cut away. You can load a map
-model you built from your own game files; it stays in your browser. See [docs/3d.md](docs/3d.md).
+The cameras are free orbit, follow, eyes (the followed player's view along their aim) and top. Floors above the one you pick are cut away. The r6replay desktop app
+can also draw a level built from your own game install ([r6-maps](https://github.com/nicktstewart/r6-maps)); the web
+viewer never loads game files. See [docs/3d.md](docs/3d.md).
 Without the WebAssembly build it still opens JSON exports from the CLI. `?round=<url>`
 opens a hosted export. The [Pages workflow](.github/workflows/pages.yaml) publishes the viewer with the
 WebAssembly build.

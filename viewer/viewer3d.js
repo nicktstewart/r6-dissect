@@ -14,6 +14,9 @@ const S = V.state;
 const $ = (id) => document.getElementById(id);
 
 const MODE_KEY = "r6dissect.viewer.mode";
+// Map models are built from the user's own game files by the r6replay desktop app (r6-maps), never hosted: the
+// web viewer offers no way to load one. The desktop app sets window.R6V_DESKTOP (or runs inside Tauri).
+const DESKTOP = !!(window.R6V_DESKTOP || window.__TAURI__ || window.__TAURI_INTERNALS__);
 const CAMERAS = ["orbit", "follow", "eyes", "top"];
 const CAMERA_LABELS = { orbit: "Free", follow: "Follow", eyes: "Eyes", top: "Top" };
 const EYE = { stand: 1.62, crouch: 1.05, prone: 0.35 };
@@ -111,7 +114,7 @@ function setMode(on) {
   stage.classList.toggle("is3d", on);
   for (const b of bar.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String((b.dataset.mode === "3d") === on));
   bar.querySelector(".cams").hidden = !on;
-  bar.querySelector(".model-btn").hidden = !on;
+  bar.querySelector(".model-btn").hidden = !on || !DESKTOP;
   bar.querySelector(".plan-chk").hidden = !on || !view.model;
   if (on) {
     resize();
@@ -681,8 +684,15 @@ function parseModel(buf, name) {
   return new Promise((resolve) => {
     new GLTFLoader().parse(buf, "", (gltf) => {
       const root = gltf.scene;
-      // glTF is Y up; replay coordinates are Z up (x, y, z) -> glTF (x, z, -y)
-      root.rotation.x = Math.PI / 2;
+      const gen = (gltf.parser && gltf.parser.json && gltf.parser.json.asset && gltf.parser.json.asset.generator) || "";
+      if (/heat3d/i.test(gen)) {
+        // heat3d-r6-maps writes the replay's (x, y, z) as (x, z, y): swap back
+        root.matrixAutoUpdate = false;
+        root.matrix.set(1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1);
+      } else {
+        // r6-maps writes ordinary glTF (Y up): the replay's (x, y, z) as (x, z, -y)
+        root.rotation.x = Math.PI / 2;
+      }
       root.traverse((o) => {
         if (!o.isMesh) return;
         o.material = new THREE.MeshLambertMaterial({ color: partColor(o), side: THREE.DoubleSide, clippingPlanes: clipPlanes, transparent: false });
@@ -693,9 +703,16 @@ function parseModel(buf, name) {
   });
 }
 
-// partColor tells structure apart by the part's name: breakable walls, hatches, barricades, floors.
+// partColor tells structure apart by the part's name (r6-maps: docs in its export.rs): breakable walls (soft walls),
+// breakable floors (hatches), other breakables (barricades, glass, furniture), ground, structure.
 function partColor(o) {
   const n = `${o.name} ${o.parent ? o.parent.name : ""}`.toLowerCase();
+  if (/breakable:wall/.test(n)) return 0xd8a066;
+  if (/breakable:floor/.test(n)) return 0xe0c040;
+  if (/breakable:object/.test(n)) return 0xa77b4f;
+  if (/^plate|plate/.test(n)) return 0x4a5058;
+  if (/^ground|ground:/.test(n)) return 0x6f7782;
+  if (/^structure|structure:/.test(n) && !/breakable/.test(n)) return 0x9aa3ad;
   if (/hatch/.test(n)) return 0xd9b44a;
   if (/soft|break|destruct|wall_d|frac/.test(n)) return 0xc9a27a;
   if (/barric|window|door/.test(n)) return 0xa77b4f;
@@ -716,7 +733,13 @@ function setStatus3d(text) { const el = $("status"); if (el) el.textContent = te
 
 // ---------- start ----------
 
-window.R6V3D = { frame, round, setMode, view, camera, controls, render };
+// The desktop app hands over a model it built: R6V3D.loadModel(arrayBuffer, name).
+async function loadModel(buf, name = "model") {
+  await parseModel(buf, name);
+  if (S.mapName) try { await storeModel(S.mapName, buf); } catch (_) { /* storage full: still shown */ }
+}
+
+window.R6V3D = { frame, round, setMode, view, camera, controls, render, loadModel };
 setCamera("orbit");
 let saved = "2d";
 try { saved = localStorage.getItem(MODE_KEY) || "2d"; } catch (_) { /* private mode */ }
