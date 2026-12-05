@@ -167,7 +167,9 @@ Eye heights the parser uses: 1.6 m standing, 1.1 m crouched, 0.35 m prone, linea
 
 ### Posture
 
-Code: `dissect/posture.go`. JSON: each movement track's `postures` list and the death fields below.
+Code: `dissect/posture.go`. JSON: each movement track's `postures` list and the death fields below. The same
+table's item fields (what the player does with a gadget, a drone or the reinforcement) are in
+[Player actions](actions.md).
 
 Character updates carry the character's animation variables as one table:
 

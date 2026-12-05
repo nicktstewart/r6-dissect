@@ -8,7 +8,8 @@ This fork of [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect) rea
 than the header and kill feed: every player's position, facing, camera aim and stance on every update, exact
 deaths, health and damage, loadouts, the scoreboard, plant and disable attribution, gadgets and their owners,
 rappels, melee, wall destruction, the game's own event timeline, pings, bullet and blood decals, sounds, visual effects,
-postures (lean, aim down sights) and reloads. It is checked against 5,404 tier-1 pro rounds (August to October 2026)
+postures (lean, aim down sights), reloads and player actions (gadget throws and deploys, drones, abilities,
+reinforcing, observing). It is checked against 5,404 tier-1 pro rounds (August to October 2026)
 and current for Y11S4 (Operation Vital Signal, December 2026).
 
 - **CLI**: `r6-dissect -m round.rec -o round.json`
@@ -61,6 +62,7 @@ parser can link from Y8S1 to Y9S1 (unchecked against the game; see [season chang
 | `effects` | Every visual effect: tick, end, class, name and kind (explosion, breach, gadget, smoke…), player and position (Y11S2+). |
 | `reloads` | Every reload per player and weapon, with the magazine before and after (Y11S2+). |
 | `weapons`, `shots` | Per player and weapon: loadout slot, attachment and skin ids, class and fire mode (Y11S3+), cycle time, states (drawing, putting away, firing, reloading) and shots fired; every shot with its tick, origin, direction and range ([Weapons](docs/format/weapons.md), Y11S2+). Damage events in `health` and deaths also get the hit's side, damage class and body region; movement samples get the speed (Y11S3+). |
+| `actions` | What each player does with an item: throws, deploys, drone launches, abilities, reinforcing, planting, pickups and reloads, with the item name and each step (taken out, held, released, placing, put away); looking through drones and cameras, and spectating after death (Y11S3+). See [docs/format/actions.md](docs/format/actions.md). |
 
 ### Movement
 

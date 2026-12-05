@@ -134,6 +134,7 @@ func (r *Reader) readMovement() {
 		stance[entity] = 1 // standing until the first posture value
 	}
 	postures := make(map[uint64][]postureAt, len(owners))
+	actionReads := make(map[uint64][]actionAt, len(owners))
 	deathTicks := make(map[int]int, len(r.Deaths))
 	for k, d := range r.Deaths {
 		if p := r.PlayerIndexByUsername(d.Username); p >= 0 {
@@ -190,6 +191,9 @@ func (r *Reader) readMovement() {
 						key = multiBodyKey(control)
 					}
 					postures[key] = append(postures[key], postureAt{tick: tick, p: p, entity: entity})
+					if st, ok := readActionState(r.b, h, sc); ok {
+						actionReads[key] = append(actionReads[key], actionAt{tick: tick, s: st, entity: entity})
+					}
 				}
 				if lives, respawns := links.lives[playerIndex]; respawns {
 					// Each death takes the dead table of the body of the life it ended.
@@ -310,6 +314,7 @@ func (r *Reader) readMovement() {
 	r.readEffects(owners)
 	r.readReloads(clock)
 	r.readWeapons(clock, owners)
+	r.readActions(tracks, actionReads, clock)
 }
 
 // lifeDeathSlack is how many ticks a death may come after its life's end (the slot cleared) and still

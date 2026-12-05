@@ -66,6 +66,7 @@ type Reader struct {
 	Reloads                        []Reload         `json:"reloads,omitempty"`
 	Weapons                        []PlayerWeapon   `json:"weapons,omitempty"`
 	Shots                          []Shot           `json:"shots,omitempty"`
+	Actions                        []PlayerAction   `json:"actions,omitempty"`
 	ReadMovement                   bool             `json:"-"` // decode player tracks during Read
 	banEntries                     []Ban
 	scoreboardPlayerCorpusLogged   bool

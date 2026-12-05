@@ -96,6 +96,11 @@ on secondaries; their cause is open.
 
 The weapon entities themselves (states, shots, attachments) are in [Weapons in hand, shots and hits](weapons.md);
 each is matched to its slot through this ammo count.
+The character's animation table also has a reload field, with the reload kind (empty magazine, rounds left, shell by
+shell); it is exported as `reload` [actions](actions.md), which overlap 98 % of these reloads.
+
+Two HUD flags of the slot objects, `UseAsEquippedWeapon` and `HasOperatorGadgetAttachment`, are copied to the
+loadout items as `heldAsWeapon` and `gadgetAttachment`; see [Player actions](actions.md#loadout-flags).
 
 ## Weapon names
 
