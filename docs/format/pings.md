@@ -5,7 +5,7 @@ framing (`dissect/channels.go`). Each entry is written at its tick, in the same 
 
 Code: `dissect/pings.go`. JSON: `pings` (with `--movement`).
 
-The framing and the field positions come from the open pull request
+The framing and the field positions come from the pull request
 [SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2) (MIT, `format/channels.go`,
 `DecodeMarkerChannel`). This parser reimplements them; what the owner and kind fields mean was worked out here.
 

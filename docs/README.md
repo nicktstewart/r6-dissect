@@ -79,4 +79,4 @@ checked against independent signals in the same files (kill feed against scorebo
 on). Y11S4 notes come from local matches recorded at the start of that season. The earlier upstream format work is in
 [redraskal/r6-dissect](https://github.com/redraskal/r6-dissect). The channel framing, the marker, decal and HUD channel layouts and the
 animation table are ported from [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT,
-including its open pull request #2) and checked here against the parser's own signals.
+including its pull request #2, since merged) and checked here against the parser's own signals.

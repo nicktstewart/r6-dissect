@@ -71,7 +71,7 @@ op:  22 [u32 hash][u8 len][value] | 23 [u64 object][u32 hash][u8 len][value] | 2
 ```
 
 The current object starts as the lot's root and changes with each `23` and `1B`. The framing and the property name
-`IsReloading` (`D55F88F8`, a u8 set to 1 while reloading) are from the open pull request
+`IsReloading` (`D55F88F8`, a u8 set to 1 while reloading) are from the pull request
 [SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2) (MIT, `format/hud.go`,
 `format/hud_state.go`). Every HUD entry of the local rounds reads exactly.
 

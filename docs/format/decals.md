@@ -5,7 +5,7 @@ through the body's channel framing (`dissect/channels.go`).
 
 Code: `dissect/decals.go`. JSON: `decals` (with `--movement`).
 
-The framing and the surface, type and position fields come from the open pull request
+The framing and the surface, type and position fields come from the pull request
 [SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2) (MIT, `format/channels.go`,
 `DecodeDecalChannel`). This parser reimplements them; the normal and what the types mean were worked out here.
 

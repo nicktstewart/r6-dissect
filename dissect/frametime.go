@@ -18,7 +18,7 @@ import (
 //	[u32 frame count] count x ([u32 frame][f64 seconds])
 //	[u32 aux count] count x 20 bytes
 //
-// Frames are the ticks of the channel entries. The layout was found by Zaesho in an open pull request
+// Frames are the ticks of the channel entries. The layout was found by Zaesho in a pull request
 // to SorrowXXX/r6-rec-reverse (MIT; rec/container.go, readHeaderAndMeta); it is reimplemented here. In
 // V8 (chunked) files the prefix is the start of the raw file; in V7 (single stream) files it is the
 // start of the decompressed data. See docs/format/overview.md#frame-time-table.

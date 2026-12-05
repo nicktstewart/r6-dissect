@@ -153,7 +153,7 @@ Character updates carry the character's animation variables as one table:
 ```
 
 The schema hash names the layout, which changes every season. The table, the schema hashes and most field offsets
-come from the open pull request [SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2)
+come from the pull request [SorrowXXX/r6-rec-reverse#2](https://github.com/SorrowXXX/r6-rec-reverse/pull/2)
 (MIT, `format/entity.go`: `AnimSchemas`, `DecodeActorPosture`, `DecodeY11S3DeathReaction`). That code looks for the
 table only after the marker `0C B2 B9 4C`, which precedes it in under 1 % of updates (about 17 per player per
 round). The same table without the marker is in 99.7 % of character updates, and the [stance](#stance) pair

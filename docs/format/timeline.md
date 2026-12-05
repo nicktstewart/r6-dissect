@@ -124,7 +124,7 @@ tournament rounds):
 
 ## Credit
 
-The layouts were found by Zaesho in an open pull request to
+The layouts were found by Zaesho in a pull request to
 [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT; `format/channels.go`:
 `DecodeTimelineY11S1`, `DecodeTimelineY11S2`, `DecodeTimelineY11S3`). r6-dissect reimplements them; the Y11S2 defuser
 list, the no-player ID, the action and phase meanings and the checks above are from this parser's work.

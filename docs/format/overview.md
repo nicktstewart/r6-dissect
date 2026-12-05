@@ -67,7 +67,7 @@ table.
 
 The parser keeps the table (`Reader.TickSeconds`), sets `endTime` in the header and adds `seconds` to kill feed rows,
 deaths and [timeline](timeline.md) events. The existing `time` and `clock` values still come from the round timer.
-The layout was found by Zaesho in an open pull request to
+The layout was found by Zaesho in a pull request to
 [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT, `rec/container.go`); code:
 `dissect/frametime.go`.
 
