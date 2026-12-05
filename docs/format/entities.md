@@ -24,6 +24,29 @@ Every record in the entity channel is
 
 Entity IDs look like `0x00000000F0xxxxxx`.
 
+### Before Y10S3
+
+Older builds have a u16 length:
+
+```
+EntityChannel entry: [u16 n] n × record
+record, Y10S3 on:    [u64 entity][u32 length][u32 archetype][length − 4 bytes]
+record, before:      [u64 entity][u16 length][u32 archetype][length − 4 bytes]
+```
+
+The u16 layout reads every non-empty entity entry of the Y8S1, Y8S2 and Y9S1 test replays exactly and the u32
+layout none; u32 is measured from code 9319182 (Y10S3) on. The switch between 8211379 (Y9S1) and 9319182 is not
+measured, so an entry there takes the layout that reads it exactly; the two layouts reject each other's entries.
+Measured by nezumi0627 in [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT, PR #13).
+
+With `-m`, before code 9319182, the parser rewrites every entry, prelude block and opening that reads exactly
+as u16 into the u32 layout (`dissect/entities_u16.go`) after the pattern readers ran, then runs the decoders on
+the result. The Y9S1 test replay has 5,015 such payloads with 107,682 records. Movement then reads; spawn records
+have another layout in these builds, so `entities` is left out ([Season changes](seasons.md)).
+
+In V4 (Y6S1) there is no EntityChannel: each entity is a stream of its own, its opening the spawn record and its
+entries bare packets `[archetype][u8 mask][groups]` without entity or length. Not read.
+
 ## Spawns
 
 ```

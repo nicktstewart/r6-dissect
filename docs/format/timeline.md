@@ -2,7 +2,8 @@
 
 The timeline channel is the game's own log of the round: kills, team kills, suicides, downs, revives, the start of
 the action phase and plants, each with its tick and the players as player IDs. It names the downer of every down,
-including downs that end in a revive, which no other signal does. Y11S2+.
+including downs that end in a revive, which no other signal does. Y11S2+; the Y9S2 and Y11S1 layouts are read
+without the gaps it fills.
 
 Code: `dissect/timeline.go` (decoders, `readTimeline`), `dissect/timeline_fill.go` (gaps it fills).
 
@@ -25,7 +26,9 @@ without a downer, seen twice). `image` and `side` are not used by the parser.
 
 ## Layout per season
 
-All integers little-endian. Each layout must read an entry exactly; the parser tries Y11S3+, then Y11S2.
+All integers little-endian. Each layout must read an entry exactly; the parser tries Y11S3+, then Y11S2, and
+before Y11S2 builds Y11S1. Before Y11S1 builds it tries Y9S2 first. The channel is read from Y9S2 (code 8303162)
+on.
 
 ### Y11S3 and Y11S4
 
@@ -64,7 +67,9 @@ Up to five u32-counted lists in a row:
 ```
 
 The defuser list was found here: the Y11S2 builds 9769907 and 9820472 have it (the reference implementation's
-layout ends after the phases). An early entry is five zero counts. Suicides have no list.
+layout ends after the phases). An early entry is five zero counts. Suicides have no list. The reference implementation since
+found it too (SorrowXXX/r6-rec-reverse PR #20: every payload of two rounds of build 9838928 has the fifth list);
+the parser still reads an entry that ends after the phases.
 
 ### Y11S1
 
@@ -74,6 +79,22 @@ layout ends after the phases). An early entry is five zero counts. Suicides have
 
 57 bytes per record, or 41 without the 16 bytes. Kills only. From the reference implementation; no local Y11S1
 replay was available to check it.
+
+### Y9S2
+
+```
+[u32 0]
+[u32 n] kills   n × [u32 tick][u32 kind][u64 killer ref][u32 side][u8 ordinal]   21 B
+[u32 n] phases  n × [u32 tick][u32 phase]                                        8 B
+```
+
+Measured on code 8365666 by nezumi0627 ([SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse)
+PR #20, MIT): 25 of 25 kills match a death in the HUD's life state 0–7 ticks later. The killer ref is a per-round
+entity reference, not a player ID, and there is no victim or weapon, so `kill` events carry only the tick. Kind
+is always 1, side 3 or 4, and ordinal counts the killer's kills in the round. Phases: 1 the round's start, 2 the
+action phase's start, 3 the round's end (`roundPhase` is the raw value, so 3 does not mean what it means from
+Y11S2 on). A non-zero first word would head a list of unknown size and is rejected. Not checked on local
+replays. The Y11S1 layout comes back by Y10S3 (9319182).
 
 ## JSON: `timeline`
 

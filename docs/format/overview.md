@@ -4,7 +4,8 @@ This page covers the container: the file magic, the header, compression, the tic
 replay's channels, and the value encodings shared by the rest of the format. All integers are little-endian.
 Offsets on the other pages are into the decompressed data unless a page says otherwise.
 
-Code: `dissect/reader.go`, `dissect/header.go`, `dissect/movement.go` (`findTickBlocks`, `tickBefore`).
+Code: `dissect/reader.go`, `dissect/header.go`, `dissect/container.go`, `dissect/movement.go` (`findTickBlocks`,
+`tickBefore`).
 
 ## Two file forms
 
@@ -15,7 +16,8 @@ A `.rec` file starts with one of two 4-byte magics:
 | `64 69 73 73` (`diss`) | chunked | an uncompressed header, then a series of zstd frames |
 | `28 B5 2F FD` | single stream | one zstd stream; the header is at the start of the decompressed data |
 
-The parser's log labels the chunked form "Y8S4 and later". Every current replay is chunked.
+The chunked form is container version 8 (Y8S4 and later); every current replay is chunked. Single-stream files
+are version 7 (Y8S1 to Y8S3) or 4 (Y6S1).
 
 ### Chunked form
 
@@ -34,13 +36,39 @@ header.
 
 ### Single-stream form
 
-The whole file is one zstd stream. The decompressed data starts with the same `"dissect"` header, followed by
-the body.
+The file is a run of zstd frames followed by a frame table and an 8-byte trailer magic (V7
+`6D 88 5F E5 B7 9C A3 21`, V4 `49 CC D5 76 F4 05 5A 22`); the parser decompresses the frames as one stream and
+stops at the table. The decompressed data starts with the same `"dissect"` prefix ([Frame time
+table](#frame-time-table)), followed by stream tables instead of the V8 prelude and blocks:
+
+```
+[u32 n] n × 20 bytes                                   auxiliary table
+V7 only: [u32 n] n × 24 bytes, [u32 n] n × ([u32 size][u32 id][size bytes])   history
+[u32 n] n × [u64 key][u32][u32 hash][u32 first][u32 last][u8 flag][u32 id]   registry: one row per stream
+[u32 n] n × ([u32 size][u32 id][size bytes])           openings: [u64 len][len bytes], a stream's opening state
+[u64 n] n × ([u32 block key][u32 id])
+[u32 n] n × ([u32 size][u32 id][size bytes])           blocks:
+    [u32 first tick][u32 last tick][u64 stream count], then per stream
+    [u32 id][u32 hash][u64 key][u8 flag][u64 entry count], then entries [u32 tick][u64 len][len bytes]
+```
+
+A block holds one stream per channel and key, so a channel can have several streams in a block; the parser
+reads each stream as a run of that channel. V4 has no history, and its entities are one stream per entity
+(kind `97324344`) instead of an EntityChannel. The tables must read exactly to the end of the data. The layout
+was found by Zaesho and nezumi0627 in [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse)
+(MIT, `rec/container.go`, PR #17 for V4); code: `dissect/container.go`. On the eight V7 test replays every file
+reads, with 7 streams and 7 openings.
+
+### Diagnostics
+
+When a container does not parse (the prefix or frame time table of a known version, the stream tables of a V4 or
+V7 file, or the channel framing of a V8 body), the parser sets `Reader.ContainerErr` and logs a warning, then
+reads the replay as before: the header, kill feed and scoreboard by pattern, without channels or frame times.
 
 ## Frame time table
 
-The uncompressed bytes the header reader treats as strings are a fixed structure (Dissect container versions 7
-and 8), which goes on past the header properties to a table of the exact time of every tick:
+The uncompressed bytes the header reader treats as strings are a fixed structure (Dissect container versions 4,
+7 and 8), which goes on past the header properties to a table of the exact time of every tick:
 
 ```
 "dissect" 00 [u32 version 7 or 8]
@@ -51,6 +79,10 @@ and 8), which goes on past the header properties to a table of the exact time of
 [u32 count] count × ([u32 frame][f64 seconds])    the frame time table
 [u32 count] count × 20 bytes                     an auxiliary table (empty in local rounds)
 ```
+
+V4 (Y6S1) has no opaque value and stores `[u64 count] count × ([f64 seconds][u32 frame])`; its label is the game
+version (`Unofficial_4.4.2`), and its properties end with `id` (the code is in `version`; there are no team
+scores), so the header is read up to the property count.
 
 - In chunked files the structure is the start of the raw file; in single-stream files the start of the
   decompressed data. The string reader's "length byte + seven zero bytes" is the low byte of each u64 length.
@@ -151,7 +183,8 @@ Each channel is named by the CRC32 of `"<Name>Channel"`:
 
 Most rounds have one block. A 10-minute Team Deathmatch round has several, so a channel appears once per block;
 there the channel flag is 1, elsewhere 0. Empty channels are left out. Frames 140 of 141 local rounds (Y11S2 to
-Y11S4); the exception is a 79 KB Y11S3 round, probably cut short. Most decoders still find their records by
+Y11S4); the exception is a 79 KB Y11S3 round, probably cut short. The Y9S1 test replay frames too. Single-stream
+files have the same channels and entries in their [stream tables](#single-stream-form). Most decoders still find their records by
 pattern; newer ones read a channel's entries.
 
 ### Ticks

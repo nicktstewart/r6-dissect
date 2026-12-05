@@ -57,6 +57,41 @@ use the old `33 D8 3D 4F 23` again; the parser accepts both from Y11S2_1 on.
 
 Calypso Casino (419965653950) appears in Y11S2 custom games.
 
+## Y6S1 to Y11S1: containers, entity records and the timeline
+
+The modern decoders start at Y11S2, but parts of the format reach further back. What the parser reads per
+generation, from the reference implementation's measurements and the nine public test replays in
+`dissect/test/data` (Y8S1 and Y8S2 in V7 containers, Y9S1 in a V8 container):
+
+| Builds | Container | Entity records | Timeline |
+| --- | --- | --- | --- |
+| Y6S1 (6185636) | V4, single stream | one stream per entity; not read | none |
+| Y8S1 to Y8S3 | V7, single stream | u16 size field | none |
+| Y8S4 to Y9S1 | V8, chunked | u16 size field | none |
+| Y9S2 (8365666) | V8 | not measured (u16 or u32) | the Y9S2 layout: kills (tick only) and phases |
+| Y10S3 (9319182), Y11S1 | V8 | u32 size field, as today | the Y11S1 layout |
+
+- **V4 (Y6S1)**: the header is read from the container's properties. They end with `id` (no team scores), the
+  label is the game version (`Unofficial_4.4.2`) and the `version` property holds the code. The frame time table
+  stores (seconds, frame) pairs after a u64 count. Entities are one stream per entity (stream kind `97324344`)
+  whose opening is the spawn record and whose entries are bare packets; nothing links them to players, so they
+  are not exported. No Y6S1 replay was available; this is checked on synthetic files only.
+- **V4 and V7** files hold stream tables instead of the prelude + blocks body. The parser reads them
+  ([File layout](overview.md#single-stream-form)), so channels and the frame time table work on these files.
+- **Entity records before Y10S3** have a u16 size field ([Entities](entities.md#before-y10s3)). With `-m`, the
+  parser rewrites them into the modern layout and runs the modern decoders. On the nine test replays this gave
+  25 movement tracks (2 to 4 players per round, 22 of them defenders) at walking and running speeds; 3 tracks
+  hold a single sample. Character slots do not name players in these builds, so every track comes from the
+  fallback link (player lists), and tracks do not end at the death (deaths are read from Y11S2 on). `entities`
+  is left out because the spawn records have another layout (they read as assets 0 to 5). Pings, decals,
+  damage, and in the Y9S1 round destruction hits and holes, come out of the modern decoders unchecked.
+- **Timeline**: read from Y9S2 on ([Timeline](timeline.md#y9s2)); not checked on replays.
+- A container that does not parse is reported on `Reader.ContainerErr` and in the log, and the replay reads as
+  before ([File layout](overview.md#diagnostics)).
+
+The header, kill feed and scoreboard of these builds read as before: the exports of the nine test replays are
+unchanged apart from the added fields.
+
 ## Older versions
 
 | Version | Change |
@@ -71,3 +106,4 @@ Calypso Casino (419965653950) appears in Y11S2 custom games.
 | Y8S1 (7408213) | timer marker `1F 07 EF C9 04 [u32 seconds]`; before, `1E F1 11 AB` with a text timer |
 | Y7S4 (7338571) | the operator in player records follows `40 F2 15 04`; before, `22 A9 26 0B E4` |
 | Y7S2 (7040830) and earlier | dissect-ID marker `E6 F9 7D 86`; usernames matched by prefix |
+| Y6S1 (6185636) | Dissect container V4; the header ends with `id` and the code is in `version` (see above) |
