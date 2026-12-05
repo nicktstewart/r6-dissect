@@ -49,6 +49,9 @@ scene.add(new THREE.HemisphereLight(0xffffff, 0x404850, 2.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(0.4, -0.6, 1);
 scene.add(sun);
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.55); // from the other side, so walls facing away still read
+fill.position.set(-0.6, 0.8, 0.35);
+scene.add(fill);
 
 const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 2000);
 camera.up.set(0, 0, 1);
@@ -92,6 +95,8 @@ const view = {
   aimHit: null, // where the followed player's aim meets the level: {dist, point}
   focus: null, // double-click focus: {target, pos} the orbit camera glides to
   xray: true, // players show through walls and floors
+  panels: [], // the level's breakable wall and floor panels (r6-maps): {shape, min, max}
+  clipZ: 1e6, // the cut above the shown floor; lifted while the camera is inside that floor
 };
 try { view.xray = localStorage.getItem("r6dissect.viewer.xray") !== "0"; } catch (_) { /* private mode */ }
 
@@ -124,7 +129,10 @@ bar.addEventListener("click", (e) => {
   if (b.dataset.cam) setCamera(b.dataset.cam);
 });
 $("modelFile").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) loadModelFile(f); e.target.value = ""; });
-$("planUnder").addEventListener("change", () => { applyFloors(); render(); });
+$("planUnder").addEventListener("change", (e) => {
+  try { localStorage.setItem("r6dissect.viewer.plan", e.target.checked ? "1" : "0"); } catch (_) { /* private mode */ }
+  applyFloors(); render();
+});
 $("xray").checked = view.xray;
 $("xray").addEventListener("change", (e) => {
   view.xray = e.target.checked;
@@ -250,7 +258,7 @@ function clear(group) {
     group.remove(o);
     o.traverse((x) => {
       if (x.geometry) x.geometry.dispose();
-      if (x.material) for (const m of [].concat(x.material)) { if (m.map) m.map.dispose(); m.dispose(); }
+      if (x.material) for (const m of [].concat(x.material)) { if (!m || !m.dispose) continue; if (m.map) m.map.dispose(); m.dispose(); }
     });
   }
 }
@@ -266,12 +274,23 @@ function buildRound() {
   view.effects = [];
   const r = S.round;
 
-  // floor heights: the low end of where players stand on each floor
+  // floor heights: where players stand most on each floor (a floor's range also holds its stairs, and roofs and
+  // basements at other heights: Kafe's 3F range has 2F's roofs at 7 m and the rooms at 8.8 m)
   view.floorZ = S.floors.map((f, i) => {
-    const zs = [];
-    for (const p of S.players) for (let k = 0; k < p.samples.length; k += 5) { const q = p.samples[k]; if (V.floorOf(q.z) === i) zs.push(q.z); }
-    zs.sort((a, b) => a - b);
-    if (zs.length > 20) return zs[Math.floor(zs.length * 0.05)];
+    const bins = new Map();
+    let n = 0;
+    for (const p of S.players) for (let k = 0; k < p.samples.length; k += 5) {
+      const q = p.samples[k];
+      if (V.floorOf(q.z) !== i) continue;
+      const b = Math.round(q.z / 0.2);
+      if (!bins.has(b)) bins.set(b, []);
+      bins.get(b).push(q.z);
+      n++;
+    }
+    if (n > 20) {
+      const zs = [...bins.values()].sort((a, b) => b.length - a.length)[0].sort((a, b) => a - b);
+      return zs[Math.floor(zs.length / 2)];
+    }
     if (f.z[0] !== null) return f.z[0] + 0.5;
     if (f.z[1] !== null) return f.z[1] - 3.5;
     return 0;
@@ -328,7 +347,7 @@ function buildRound() {
   for (const hl of r.holes || []) {
     if (!hl.origin || !hl.u || !hl.v || !hl.opened) continue;
     const floorish = hl.surface === "floor" || hl.surface === "ceiling";
-    const mat = new THREE.MeshBasicMaterial({ color: floorish ? COLORS.floorHole : COLORS.hole, side: THREE.DoubleSide, transparent: true, opacity: 0.7, clippingPlanes: clipPlanes, polygonOffset: true, polygonOffsetFactor: -2 });
+    const mat = new THREE.MeshBasicMaterial({ color: floorish ? COLORS.floorHole : COLORS.hole, side: THREE.DoubleSide, transparent: true, opacity: 0.5, clippingPlanes: clipPlanes, polygonOffset: true, polygonOffsetFactor: -2 });
     const mesh = new THREE.Mesh(holeGeo, mat);
     const u = new THREE.Vector3(hl.u.x, hl.u.y, hl.u.z).multiplyScalar(Math.max(0.12, hl.width || 0.3));
     const v = new THREE.Vector3(hl.v.x, hl.v.y, hl.v.z).multiplyScalar(Math.max(0.12, hl.height || 0.3));
@@ -401,6 +420,8 @@ function buildRound() {
   }
   if (!view.framed) frameRound();
   applyFloors();
+  fitFortify();
+  buildCuts();
 }
 
 // buildWalls extrudes the floor plan's wall lines (its darkest pixels) into blocks: a model of the building
@@ -465,12 +486,42 @@ function buildWalls(f, img, toWorld, z0, height) {
 
 function addFortify(geo, q, g, color, opacity) {
   const mat = new THREE.MeshLambertMaterial({ color, transparent: opacity < 1, opacity, clippingPlanes: clipPlanes });
+  if (g.type === "reinforcement" || g.type === "hatch reinforcement") cutMaterial(mat, 1); // blasts open them
   const mesh = new THREE.Mesh(geo, mat);
   mesh.quaternion.copy(q);
   mesh.position.set(g.pos.x, g.pos.y, g.pos.z);
   mesh.visible = false;
+  mesh.userData.own = { geo, q: q.clone(), pos: mesh.position.clone() };
   roundGroup.add(mesh);
   view.fortify.push({ mesh, g });
+}
+
+// fitFortify sizes each reinforcement to the wall panel (or hatch) of the level it sits on: the replay gives only
+// its anchor, and panels differ (1.6 to 2.4 m wide, 3 m tall). Without a level, the replay's own shape is kept.
+function fitFortify() {
+  for (const f of view.fortify) {
+    const g = f.g, own = f.mesh.userData.own;
+    const kind = g.type === "reinforcement" ? "wall" : g.type === "hatch reinforcement" ? "floor" : null;
+    if (!kind || !own) continue;
+    let best = null;
+    for (const pn of view.panels) {
+      if (pn.shape !== kind) continue;
+      const out = [0, 1, 2].reduce((a, k) => a + Math.max(pn.min[k] - [g.pos.x, g.pos.y, g.pos.z][k], 0, [g.pos.x, g.pos.y, g.pos.z][k] - pn.max[k]) ** 2, 0);
+      if (out < 0.3 * 0.3 && (!best || out < best.out)) best = { pn, out };
+    }
+    if (f.mesh.geometry !== own.geo) f.mesh.geometry.dispose();
+    if (!best) {
+      f.mesh.geometry = own.geo; f.mesh.quaternion.copy(own.q); f.mesh.position.copy(own.pos);
+      continue;
+    }
+    const { min, max } = best.pn;
+    const e = [0, 1, 2].map((k) => max[k] - min[k]);
+    const thin = e[0] < e[1] ? 0 : 1; // the wall's thickness axis
+    const size = kind === "wall" ? e.map((v, k) => (k === thin ? v + 0.1 : v + 0.02)) : [e[0] + 0.02, e[1] + 0.02, Math.max(0.12, e[2] + 0.1)];
+    f.mesh.geometry = new THREE.BoxGeometry(size[0], size[1], size[2]);
+    f.mesh.quaternion.identity();
+    f.mesh.position.set((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+  }
 }
 
 function frameRound() {
@@ -613,19 +664,22 @@ function shownFloorClip() {
   if (!f) return 1e6;
   const base = view.floorZ[i] ?? 0;
   const next = view.floorZ[i + 1];
-  const hi = f.z[1];
-  let top = next !== undefined ? next - 0.15 : base + 3.2;
-  if (hi !== null && hi !== undefined) top = Math.min(top, Math.max(hi, base + 2.2) + 0.4);
-  return i === S.floors.length - 1 && next === undefined ? base + 3.2 : top;
+  // under the ceiling's beams and joists (a cut through them leaves dark stripes), over everyone's heads; without a
+  // level, the floor plan's own walls are 2.4 to 3.2 m tall
+  if (!view.model) return next !== undefined ? next - 0.15 : base + 3.2;
+  return Math.min(next !== undefined ? next - 0.15 : Infinity, base + 2.35);
 }
 
 function applyFloors() {
   const showPlan = !view.model || $("planUnder").checked;
   view.floorMeshes.forEach((m, i) => {
     if (m.walls) m.walls.visible = !view.model && i <= S.floor;
-    m.visible = showPlan && i <= S.floor;
-    m.material.opacity = i === S.floor ? (view.model ? 0.55 : 1) : 0.18;
+    m.visible = showPlan && (view.model ? i === S.floor : i <= S.floor);
+    m.material.opacity = i === S.floor ? (view.model ? 0.5 : 1) : 0.18;
+    m.position.z = view.model ? -0.12 : 0; // under the level's own floor, not fighting it
   });
+  // the replay's hole panels stand in for destruction only without a level; with one, the walls are cut open
+  for (const h of view.holes) h.mesh.userData.noLevel = !view.model;
 }
 
 let lastFloor = -1;
@@ -635,10 +689,12 @@ function frame() {
   const t = S.t;
   const o = optsNow();
   const clipZ = shownFloorClip();
+  view.clipZ = clipZ;
   clip.constant = clipZ;
   if (lastFloor !== S.floor) { lastFloor = S.floor; applyFloors(); }
 
-  for (const h of view.holes) h.mesh.visible = o.bullets !== false && t >= h.t;
+  for (const h of view.holes) h.mesh.visible = !view.model && o.bullets !== false && t >= h.t;
+  cutUniforms.uTime.value = t;
   for (const f of view.fortify) f.mesh.visible = o.fortify3d && t >= f.g.start && t <= f.g.end;
 
   let followInfo = null;
@@ -777,6 +833,9 @@ function tick(now) {
   if (controls.enabled && controls.update()) moving = true;
   if (dirty || moving) {
     dirty = false;
+    // inside the shown floor (follow, eyes, or flying through a room) the ceiling and skylights stay: only a camera
+    // above the floor needs the levels over it cut away
+    clip.constant = camera.position.z < view.clipZ - 0.1 ? 1e6 : view.clipZ;
     renderer.render(scene, camera);
     placeLabels(optsNow());
   }
@@ -934,46 +993,205 @@ function parseModel(buf, name) {
         // r6-maps writes ordinary glTF (Y up): the replay's (x, y, z) as (x, z, -y)
         root.rotation.x = Math.PI / 2;
       }
-      const mats = new Map(); // one material per colour, flat shaded (the levels carry no normals)
+      const mats = new Map(); // one material per part, flat shaded (the levels carry no normals)
       root.traverse((o) => {
         if (!o.isMesh) return;
-        const c = partColor(o);
-        if (!mats.has(c)) mats.set(c, new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true }));
-        o.material = mats.get(c);
+        const part = partOf(o);
+        if (!mats.has(part)) mats.set(part, levelMaterial(part));
+        o.material = mats.get(part);
+        if (part === "window") o.renderOrder = 5; // glass after the solid level
       });
-      root.updateMatrixWorld(true);
-      root.traverse((o) => { o.matrixAutoUpdate = false; });
-      grid = buildGrid(root);
-      setModel({ name, scene: root });
+      const ex = (gltf.parser && gltf.parser.json && gltf.parser.json.asset && gltf.parser.json.asset.extras) || {};
+      view.panels = (ex.r6maps && ex.r6maps.panels) || [];
+      const level = new THREE.Group();
+      level.add(root, panelSurfaces(view.panels));
+      level.updateMatrixWorld(true);
+      level.traverse((o) => { o.matrixAutoUpdate = false; });
+      grid = buildGrid(level);
+      setModel({ name, scene: level });
       resolve();
     }, (err) => { setStatus3d(`Could not read the map model: ${err.message || err}`); resolve(); });
   });
 }
 
-// partColor tells structure apart by the part's name (r6-maps: docs in its export.rs): breakable walls (soft walls),
-// breakable floors (hatches), other breakables (barricades, glass, furniture), ground, structure.
-function partColor(o) {
-  const n = `${o.name} ${o.parent ? o.parent.name : ""}`.toLowerCase();
-  if (/breakable:wall/.test(n)) return 0xd8a066;
-  if (/breakable:floor/.test(n)) return 0xe0c040;
-  if (/breakable:object/.test(n)) return 0xa77b4f;
-  if (/^plate|plate/.test(n)) return 0x4a5058;
-  if (/^ground|ground:/.test(n)) return 0x6f7782;
-  if (/^structure|structure:/.test(n) && !/breakable/.test(n)) return 0x9aa3ad;
-  if (/hatch/.test(n)) return 0xd9b44a;
-  if (/soft|break|destruct|wall_d|frac/.test(n)) return 0xc9a27a;
-  if (/barric|window|door/.test(n)) return 0xa77b4f;
-  if (/floor|ground|stair/.test(n)) return 0x6f7782;
-  return 0x9aa3ad;
+// panelSurfaces draws the faces of soft walls and of breakable floors. The game makes their plaster and boards
+// procedurally (that is what its destruction cuts), so the archives hold only the studs and joists inside: without
+// these faces, walls look like bare frames and floors like dark stripes. Each panel is a box over its bounds, all in
+// one mesh per kind, with the cut shader so the round's holes open in them.
+const SURFACE_COLORS = { soft: 0xe2b27c, hatch: 0xe3c34a, floor: 0x8a929c };
+function panelSurfaces(panels) {
+  const parts = { soft: [], hatch: [], floor: [] };
+  for (const pn of panels) {
+    const e = [0, 1, 2].map((k) => pn.max[k] - pn.min[k]);
+    let kind = null, pad = [0.01, 0.01, 0.01];
+    if (pn.shape === "wall" && Math.min(e[0], e[1]) >= 0.05 && e[2] >= 1.5) kind = "soft";
+    else if (pn.shape === "floor" && e[2] >= 0.2) kind = Math.max(e[0], e[1]) <= 2.4 ? "hatch" : "floor";
+    if (!kind) continue;
+    parts[kind].push({ min: pn.min.map((v, k) => v - pad[k]), max: pn.max.map((v, k) => v + pad[k]) });
+  }
+  const g = new THREE.Group();
+  g.name = "panel surfaces";
+  for (const [kind, boxes] of Object.entries(parts)) {
+    if (!boxes.length) continue;
+    const pos = new Float32Array(boxes.length * 24 * 3), idx = new Uint32Array(boxes.length * 36);
+    const unit = new THREE.BoxGeometry(1, 1, 1), up = unit.attributes.position.array, ui = unit.index.array;
+    boxes.forEach((b, n) => {
+      for (let i = 0; i < 24; i++) for (let k = 0; k < 3; k++) pos[(n * 24 + i) * 3 + k] = b.min[k] + (up[i * 3 + k] + 0.5) * (b.max[k] - b.min[k]);
+      for (let i = 0; i < 36; i++) idx[n * 36 + i] = ui[i] + n * 24;
+    });
+    unit.dispose();
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
+    geo.computeBoundingSphere();
+    const mat = new THREE.MeshLambertMaterial({ color: SURFACE_COLORS[kind], side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
+    cutMaterial(mat, 0);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = `surface ${kind}`;
+    g.add(mesh);
+  }
+  return g;
 }
 
+// partOf names the part from the node's name (r6-maps, docs in its export.rs): soft walls, hatches and breakable
+// floors, windows (glass), other breakables (furniture, props), ground plates, ground (walkable), structure.
+function partOf(o) {
+  // three's glTF loader cleans node names: "breakable:floor ground #0,1" arrives as "breakablefloor_ground_#0,1"
+  const n = `${o.name} ${o.parent ? o.parent.name : ""}`.toLowerCase().replace(/[^a-z ]/g, "");
+  if (/breakablewall/.test(n)) return "soft";
+  if (/breakablefloor/.test(n)) return "hatch";
+  if (/breakablewindow/.test(n)) return "window";
+  if (/breakableobject/.test(n)) return "object";
+  if (/^plate/.test(n)) return "plate";
+  if (/^ground/.test(n)) return "ground";
+  if (/hatch/.test(n)) return "hatch";
+  if (/soft|wall_d|frac/.test(n)) return "soft";
+  if (/floor|ground|stair/.test(n)) return "ground";
+  return "structure";
+}
+
+const PART_COLORS = { soft: 0xb57a45, hatch: 0xe3c34a, window: 0xa9d4ee, object: 0x9a8a78, plate: 0x67707b, ground: 0x7a838e, structure: 0xa6aeb8 };
+
+// levelMaterial: soft walls and hatches can be cut open by the round's holes and blasts; glass is see-through
+function levelMaterial(part) {
+  const color = PART_COLORS[part] ?? PART_COLORS.structure;
+  if (part === "window") return new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
+  const m = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, clippingPlanes: clipPlanes, flatShading: true });
+  if (part === "soft" || part === "hatch") cutMaterial(m, 0);
+  return m;
+}
+
+// ---------- destruction: the round's holes cut into soft walls and hatches ----------
+//
+// The replay's holes are discs of hits on a wall's plane (docs/format/destruction.md); blasts that can destroy
+// soft walls open a sphere around them, and open a hatch they touch whole. All cuts sit in one float texture,
+// sorted by when they open, and the soft-wall and hatch materials discard what falls inside an open cut.
+
+const CUT_W = 1024;
+const cutUniforms = {
+  uCuts: { value: new THREE.DataTexture(new Float32Array(4), 1, 1, THREE.RGBAFormat, THREE.FloatType) },
+  uCutCount: { value: 0 },
+  uTime: { value: 0 },
+};
+const BLAST_RADIUS = { "Breach Charge": 0.85, "Exothermic Charge": 0.95, "Nitro Cell": 1.0, "Impact Grenade": 0.55, "Breaching Hammer": 0.7, "Frag Grenade": 0.5, "KS79 Lifeline": 0.6 };
+
+function cutMaterial(mat, mode) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, cutUniforms, { uCutMode: { value: mode } });
+    sh.vertexShader = sh.vertexShader
+      .replace("void main() {", "varying vec3 vCutWorld;\nvoid main() {")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n  vCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("void main() {", `uniform highp sampler2D uCuts; uniform int uCutCount; uniform float uTime; uniform int uCutMode;
+varying vec3 vCutWorld;
+vec4 cutAt(int i) { return texelFetch(uCuts, ivec2(i % ${CUT_W}, i / ${CUT_W}), 0); }
+void applyCuts() {
+  for (int i = 0; i < 1024; i++) {
+    if (i >= uCutCount) break;
+    int b = i * 5;
+    vec4 t0 = cutAt(b);
+    if (uTime < t0.w) break; // sorted by when they open
+    vec4 t3 = cutAt(b + 3);
+    int kind = int(t3.w + 0.5);
+    if (uCutMode == 1 && kind == 0) continue;
+    vec3 d = vCutWorld - t0.xyz;
+    vec4 t1 = cutAt(b + 1);
+    if (kind == 1) { if (dot(d, d) < t1.w * t1.w) discard; continue; }
+    vec4 t2 = cutAt(b + 2);
+    vec4 t4 = cutAt(b + 4);
+    if (kind == 2) { if (abs(d.x) < t1.w && abs(d.y) < t2.w && abs(d.z) < t4.z) discard; continue; }
+    if (abs(dot(d, t3.xyz)) > t2.w) continue;
+    float x = dot(d, t1.xyz), y = dot(d, t2.xyz);
+    if (x * x + y * y > t1.w * t1.w) continue;
+    int s0 = int(t4.x + 0.5), n = int(t4.y + 0.5);
+    for (int j = 0; j < 256; j++) { if (j >= n) break; vec4 c = cutAt(s0 + j); vec2 q = vec2(x, y) - c.xy; if (dot(q, q) < c.z * c.z) discard; }
+  }
+}
+void main() {`)
+      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\n  applyCuts();");
+  };
+  mat.customProgramCacheKey = () => `cut${mode}`;
+}
+
+function buildCuts() {
+  const cuts = []; // {t, o, u, v, n, r, depth, kind, discs, half}
+  const r = S.round;
+  if (view.model && r) {
+    for (const hl of r.holes || []) {
+      if (!hl.origin || !hl.u || !hl.v || !hl.normal || !hl.opened || !(hl.discs || []).length) continue;
+      const discs = hl.discs.slice(0, 256);
+      const R = discs.reduce((a, d) => Math.max(a, Math.hypot(d[0], d[1]) + d[2]), 0);
+      const floorish = hl.surface === "floor" || hl.surface === "ceiling";
+      cuts.push({ t: hl.opened.time, o: hl.origin, u: hl.u, v: hl.v, n: hl.normal, r: R, depth: floorish ? 0.6 : 0.32, kind: 0, discs });
+    }
+    for (const b of S.blasts || []) {
+      cuts.push({ t: b.t, o: b.pos, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 1, z: 0 }, n: { x: 0, y: 0, z: 1 }, r: BLAST_RADIUS[b.gadget] ?? (b.destroys === "reinforced" ? 0.95 : 0.7), depth: 0, kind: 1, discs: [] });
+      // a blast on or under a hatch opens all of it
+      for (const pn of view.panels) {
+        if (pn.shape !== "floor" || Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) > 2.2) continue;
+        const p = [b.pos.x, b.pos.y, b.pos.z];
+        const out = [0, 1, 2].reduce((a, k) => a + Math.max(pn.min[k] - p[k], 0, p[k] - pn.max[k]) ** 2, 0);
+        if (out > 0.7 * 0.7) continue;
+        const c = [0, 1, 2].map((k) => (pn.min[k] + pn.max[k]) / 2), h = [0, 1, 2].map((k) => (pn.max[k] - pn.min[k]) / 2 + 0.05);
+        cuts.push({ t: b.t, o: { x: c[0], y: c[1], z: c[2] }, u: { x: 1, y: 0, z: 0 }, v: { x: 0, y: 1, z: 0 }, n: { x: 0, y: 0, z: 1 }, r: h[0], depth: h[1], kind: 2, half: h[2] + 0.1, discs: [] });
+      }
+    }
+  }
+  cuts.sort((a, b) => a.t - b.t);
+  const list = cuts.slice(0, 1024);
+  const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);
+  const texels = list.length * 5 + nDiscs;
+  const h = Math.max(1, Math.ceil(texels / CUT_W));
+  const data = new Float32Array(CUT_W * h * 4);
+  let disc = list.length * 5;
+  list.forEach((c, i) => {
+    const b = i * 20;
+    data.set([c.o.x, c.o.y, c.o.z, c.t], b);
+    data.set([c.u.x, c.u.y, c.u.z, c.r], b + 4);
+    data.set([c.v.x, c.v.y, c.v.z, c.depth], b + 8);
+    data.set([c.n.x, c.n.y, c.n.z, c.kind], b + 12);
+    data.set([disc, c.discs.length, c.half || 0, 0], b + 16);
+    for (const d of c.discs) { data.set([d[0], d[1], d[2], 0], disc * 4); disc++; }
+  });
+  cutUniforms.uCuts.value.dispose();
+  const tex = new THREE.DataTexture(data, CUT_W, h, THREE.RGBAFormat, THREE.FloatType);
+  tex.needsUpdate = true;
+  cutUniforms.uCuts.value = tex;
+  cutUniforms.uCutCount.value = list.length;
+  render();
+}
 function setModel(m) {
   clear(mapGroup);
-  if (!m) grid = null;
+  if (!m) { grid = null; view.panels = []; }
   view.model = m;
+  let plan = "0";
+  try { plan = localStorage.getItem("r6dissect.viewer.plan") || "0"; } catch (_) { /* private mode */ }
+  $("planUnder").checked = !m || plan === "1";
   if (m) mapGroup.add(m.scene);
   bar.querySelector(".plan-chk").hidden = !view.on || !m;
   applyFloors();
+  fitFortify();
+  buildCuts();
   render();
 }
 
@@ -1097,7 +1315,7 @@ async function loadModel(buf, name = "model") {
   if (S.mapName) try { await storeModel(S.mapName, buf); } catch (_) { /* storage full: still shown */ }
 }
 
-window.R6V3D = { frame, round, setMode, setCamera, view, camera, controls, render, renderer, loadModel, refreshLevel, rayLevel };
+window.R6V3D = { cuts: cutUniforms, frame, round, setMode, setCamera, view, camera, controls, render, renderer, loadModel, refreshLevel, rayLevel };
 setCamera("orbit");
 let saved = "2d";
 try { saved = localStorage.getItem(MODE_KEY) || "2d"; } catch (_) { /* private mode */ }

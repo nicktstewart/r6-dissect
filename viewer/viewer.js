@@ -534,6 +534,10 @@ async function showRound(round, name) {
   state.effects = (round.effects || []).filter((e) => e.position && (e.kind === "explosion" || e.kind === "breach"))
     .map((e) => ({ t: tickTime(e.tick), name: e.name || e.class, kind: e.kind, player: e.player || "", pos: e.position }))
     .sort((a, b) => a.t - b.t);
+  // blasts: explosives and breaching tools going off, with what they can destroy (docs/format/destruction.md)
+  state.blasts = (round.blasts || []).filter((e) => e.position && e.destroys && e.destroys !== "none")
+    .map((e) => ({ t: tickTime(e.tick), gadget: e.gadget || e.class, destroys: e.destroys, pos: e.position, surface: e.surface || "" }))
+    .sort((a, b) => a.t - b.t);
   // sounds are arrays: [tick, end, category, id, player, x, y, z, material, weapon, event] (docs/format/sounds.md)
   state.sounds = (round.sounds || []).filter((a) => a[5] != null && SOUND_COLORS[a[2]])
     .map((a) => ({ t: tickTime(a[0]), cat: a[2], player: a[4] || "", pos: { x: a[5], y: a[6], z: a[7] }, material: a[8] || "", weapon: a[9] || "" }))
