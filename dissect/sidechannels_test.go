@@ -139,8 +139,8 @@ func TestPostureChanges(t *testing.T) {
 	stand := posture{gait: 2}
 	tracks := map[uint64]*PlayerMovement{1: {DeathTick: 50}}
 	readings := map[uint64][]postureAt{1: {
-		{900, stand}, // opening snapshot with a wrong tick
-		{10, stand}, {12, stand}, {20, posture{gait: 2, ads: true}}, {30, posture{state: 5}}, {60, posture{state: postureDead}},
+		{900, stand, 0}, // opening snapshot with a wrong tick
+		{10, stand, 0}, {12, stand, 0}, {20, posture{gait: 2, ads: true}, 0}, {30, posture{state: 5}, 0}, {60, posture{state: postureDead}, 0},
 	}}
 	attachPostures(tracks, readings, roundClock{})
 	got := tracks[1].Postures

@@ -272,6 +272,34 @@ How the parser turns updates into a player's track (`readMovement`):
 - The body comes from the character slot ([Players](players.md#player-lists-which-entity-a-player-controls)).
 - A sample whose tick exceeds a later sample's is dropped (wrong ticks on the opening snapshot block).
 - Tracks end at the death tick ([Kill feed](kill-feed.md#death-tick)). After death the body keeps sending
-  updates for a median 3.0 s (p95 9 s) and drifts a median 0.9 m.
+  updates for a median 3.0 s (p95 9 s) and drifts a median 0.9 m. In Team Deathmatch each life ends at its own
+  death instead (below).
 - A few single steps of 2–3 m faster than 10 m/s remain, often several players at the same tick right after prep
   starts. They look like position corrections.
+
+## Lives (Team Deathmatch)
+
+In Team Deathmatch players respawn over the 10-minute round, and each respawn spawns a new body that the
+player's character slot names ([Players](players.md#rules-and-edge-cases)). The parser follows the slot from
+body to body, so a player's track holds every life:
+
+- `movement[].lives` lists the lives: `life` (from 1), `entity` (the body), `startTick` (the slot names the body;
+  0 for the opening snapshot), `endTick` (the slot is cleared or names another body; omitted while the body is
+  still controlled at the end), `deathTick` (the death that ended the life, the same tick as in `deaths`) and
+  `deployTick` (below). Every track of a Team Deathmatch round has `lives`, also with one life.
+- Each sample (and each posture change) carries `life`, and `entity` names its body. A trail should break where
+  `life` changes.
+- A life takes the player's first death from its start to its end (plus 30 ticks); its samples and postures
+  after that death are dropped. The track's `deathTick` is set only when the last life ended in a death.
+- **Creation and deploy.** A respawned body (and the body of a player who joined during the round) first sends
+  one position where it is created, near the team's starting spawn, and then usually nothing for 300–550 ticks
+  until the player deploys at the chosen spawn point, often tens of metres away (in 15 % of respawns the two
+  are within 5 m, or the player moves at once). `deployTick` is the first sample the player controls: the second
+  sample when it comes more than 150 ticks after the first or more than 5 m away, else the first. Samples before
+  it can be skipped when drawing.
+- Players without a decoded slot (the fallback heuristic) get no lives; their track ends at their first death.
+
+Validated on three local rounds (Emerald Plains twice, Chalet; 413 deaths): the number of lives equals the
+scoreboard's deaths + 1 for every player who was in the game to the end and respawned after their last death; a
+life ends within 15 ticks after 412 of the 413 timeline deaths (the other: the recording player's slot cleared
+761 ticks late); after `deployTick` no step between consecutive samples of a life exceeds 5 m.

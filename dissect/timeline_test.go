@@ -3,6 +3,7 @@ package dissect
 import (
 	"encoding/binary"
 	"math"
+	"reflect"
 	"testing"
 )
 
@@ -355,7 +356,22 @@ func TestTimelineFeedTeamDeathmatch(t *testing.T) {
 		{Type: Kill, Username: "a", Target: "b", Tick: 1509},
 		{Type: Other, Message: "kept"},
 	}
+	r.ScoreboardRows = []ScoreboardRow{{Username: "b", DeathTicks: []int{1495, 3004}}}
+	r.respawnDeaths() // replaces the feed rows and fills every death
 	r.applyTimeline()
+	type death struct {
+		name, killer string
+		tick, board  int
+		life         int
+	}
+	var got []death
+	for _, d := range r.Deaths {
+		got = append(got, death{d.Username, d.Killer, d.Tick, d.ScoreboardTick, d.Life})
+	}
+	want := []death{{"b", "a", 1495, 1495, 1}, {"b", "a", 3000, 3004, 2}, {"a", "b", 4000, 0, 1}, {"c", "", 5000, 0, 1}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("deaths = %+v, want %+v", got, want)
+	}
 	var kills, deaths, other int
 	for _, u := range r.MatchFeedback {
 		switch u.Type {

@@ -163,6 +163,12 @@ type PlayerDeath struct {
 	ScoreboardTick int     `json:"scoreboardTick,omitempty"` // the scoreboard row's death total going up
 	StatusTick     int     `json:"statusTick,omitempty"`     // the team status showing the player dead
 	Source         string  `json:"source"`                   // the signals present, e.g. "feed+scoreboard+status"
+	// Team Deathmatch only (respawnDeaths): deaths holds every death; TimelineTick is the timeline event's
+	// tick, Killer the timeline's killer (empty for a suicide) and Life the victim's life that ended,
+	// counted from 1 (the n-th death of the player ends life n; movement[].lives uses the same numbers).
+	TimelineTick int    `json:"timelineTick,omitempty"`
+	Killer       string `json:"killer,omitempty"`
+	Life         int    `json:"life,omitempty"`
 	// Whether the victim or the feed's killer hung on a rappel rope at the death tick (rappel.go).
 	VictimOnRappel bool `json:"victimOnRappel,omitempty"`
 	KillerOnRappel bool `json:"killerOnRappel,omitempty"`
@@ -300,16 +306,7 @@ func (r *Reader) resolveDeaths() {
 		r.lastTick += 100
 	}
 	r.readScoreboardRows()
-	at := func(tick int) (phase string, seconds float64, ok bool) {
-		if len(clock.phases) > 0 {
-			phase, seconds, _ = clock.at(tick)
-			ok = true
-		}
-		if precise, found := timerAt(timer, tick); found {
-			seconds, ok = precise, true
-		}
-		return phase, seconds, ok
-	}
+	at := deathClock(clock, timer)
 	feedTicks := make(map[int]int)
 	feedRow := make(map[int]bool) // victims with a feed row, with or without a readable tick
 	for i := range r.MatchFeedback {
@@ -409,4 +406,75 @@ func (r *Reader) resolveDeaths() {
 		}
 	}
 	log.Debug().Int("deaths", len(r.Deaths)).Msg("deaths resolved")
+}
+
+// deathClock gives a tick's phase (from the round clock) and seconds on the timer (the precise
+// millisecond timer when it has a reading, else the round clock).
+func deathClock(clock roundClock, timer []timerPoint) func(tick int) (string, float64, bool) {
+	return func(tick int) (phase string, seconds float64, ok bool) {
+		if len(clock.phases) > 0 {
+			phase, seconds, _ = clock.at(tick)
+			ok = true
+		}
+		if precise, found := timerAt(timer, tick); found {
+			seconds, ok = precise, true
+		}
+		return phase, seconds, ok
+	}
+}
+
+// respawnDeaths fills r.Deaths with every death of a Team Deathmatch round, one entry per death, and
+// replaces the kill feed rows of matchFeedback with the timeline's (timelineFeed). resolveDeaths keeps
+// one death per player, which with respawns is the first one only, and the recycled feed rows miss most
+// deaths. The timeline lists every kill, team kill and suicide with its tick; a death is matched to the
+// nearest unused rise of the victim's scoreboard death total within timelineMatchTicks, and the death's
+// tick is the earlier of the two (as resolveDeaths takes the earlier of the feed and the scoreboard).
+// Run after readTimeline and before readHealth.
+func (r *Reader) respawnDeaths() {
+	if len(r.Timeline) == 0 {
+		return
+	}
+	r.timelineFeed()
+	at := deathClock(r.newRoundClock(completedPlant(r.readDefuserFrames())), r.readTimerMs())
+	board := make(map[string][]int)
+	for _, row := range r.ScoreboardRows {
+		board[row.Username] = append(board[row.Username], row.DeathTicks...)
+	}
+	used := make(map[string][]bool, len(board))
+	for name, ticks := range board {
+		used[name] = make([]bool, len(ticks))
+	}
+	lives := make(map[int]int)
+	var deaths []PlayerDeath
+	for _, t := range r.Timeline {
+		if (t.raw.Kind != tlKill && t.raw.Kind != tlTeamKill && t.raw.Kind != tlSuicide) || t.targetIdx < 0 {
+			continue
+		}
+		p := r.Header.Players[t.targetIdx]
+		d := PlayerDeath{Username: p.Username, TeamIndex: p.TeamIndex, Tick: t.Tick, TimelineTick: t.Tick}
+		if t.raw.Kind != tlSuicide && t.actorIdx >= 0 && t.actorIdx != t.targetIdx {
+			d.Killer = t.Actor
+		}
+		sources := []string{"timeline"}
+		best, bestD := -1, timelineMatchTicks+1
+		for k, tick := range board[p.Username] {
+			if dd := absInt(tick - t.Tick); !used[p.Username][k] && dd < bestD {
+				best, bestD = k, dd
+			}
+		}
+		if best >= 0 {
+			used[p.Username][best] = true
+			d.ScoreboardTick = board[p.Username][best]
+			d.Tick = min(d.Tick, d.ScoreboardTick)
+			sources = append(sources, "scoreboard")
+		}
+		lives[t.targetIdx]++
+		d.Life = lives[t.targetIdx]
+		d.Source = strings.Join(sources, "+")
+		d.Phase, d.Clock, _ = at(d.Tick)
+		deaths = append(deaths, d)
+	}
+	sort.SliceStable(deaths, func(a, b int) bool { return deaths[a].Tick < deaths[b].Tick })
+	r.Deaths = deaths
+	log.Debug().Int("deaths", len(r.Deaths)).Msg("deaths from the timeline (respawns)")
 }

@@ -90,6 +90,31 @@ func characterSlot(b []byte, o int, layout slotLayout) (uint64, bool) {
 	return v, true
 }
 
+// recordingSlot decodes a character slot entry of the recording player in Team Deathmatch, starting at
+// o right after the player ID. Their entries lack the 0xFF that ends the header of other players' entries:
+//
+//	[u8 type][0x01][u64 entity]                    e.g. 07 01 17 C0 06 F0 00 00 00 00 (a respawn)
+//	[u8 type][0x01][3 bytes][u64 entity]           type with 0x08 and 0x10 set (39 01 00 01 01 ..., the opening snapshot)
+//
+// The entity is 0 when the slot is cleared (02 01 or 03 01 and eight zero bytes, at each death).
+func recordingSlot(b []byte, o int) (uint64, bool) {
+	if o+2 > len(b) || b[o+1] != 0x01 {
+		return 0, false
+	}
+	p := o + 2
+	if b[o]&0x18 == 0x18 {
+		p += 3
+	}
+	if p+8 > len(b) {
+		return 0, false
+	}
+	v := binary.LittleEndian.Uint64(b[p:])
+	if v != 0 && !isEntityID(v) {
+		return 0, false
+	}
+	return v, true
+}
+
 func isEntityID(v uint64) bool {
 	return v>>32 == 0 && v>>24 == 0xF0
 }
@@ -137,7 +162,61 @@ func (r *Reader) bodyLinksWith(streamStart int, layout slotLayout) [][]bodyLink 
 			}
 		}
 	}
+	// In Team Deathmatch the recording player's entries have their own header (recordingSlot); without
+	// them that player's track ended at the first death.
+	if r.Header.MatchType == TeamDeathmatch {
+		for playerIndex, player := range r.Header.Players {
+			if player.ID == 0 || player.ID != r.Header.RecordingPlayerID || len(links[playerIndex]) > 0 {
+				continue
+			}
+			binary.LittleEndian.PutUint64(id, player.ID)
+			for i := indexFrom(r.b, id, 0); i >= 0 && i < streamStart; i = indexFrom(r.b, id, i+1) {
+				if entity, ok := recordingSlot(r.b, i+8); ok {
+					links[playerIndex] = append(links[playerIndex], bodyLink{tickBefore(r.b, i), entity})
+				}
+			}
+		}
+	}
 	return links
+}
+
+// bodyLife is one life of a player in a mode with respawns (Team Deathmatch): the body controlled from
+// start until end, the tick the character slot is cleared or names another body (-1: still controlled
+// when the recording ends).
+type bodyLife struct {
+	entity     uint64
+	start, end int
+}
+
+// splitLives cuts a player's character slot assignments into lives. Each respawn spawns a new body; the
+// slot is cleared 0–10 ticks after each death and names the new body at the respawn, a few seconds
+// later. A slot that names the body of the life before again continues that life.
+func splitLives(links []bodyLink) []bodyLife {
+	var lives []bodyLife
+	for _, l := range links {
+		n := len(lives)
+		if n > 0 && l.entity == lives[n-1].entity {
+			lives[n-1].end = -1
+			continue
+		}
+		if n > 0 && lives[n-1].end < 0 {
+			lives[n-1].end = max(l.tick, lives[n-1].start)
+		}
+		if l.entity != 0 {
+			lives = append(lives, bodyLife{entity: l.entity, start: max(l.tick, 0), end: -1})
+		}
+	}
+	return lives
+}
+
+// lifeOf returns the 1-based life whose body is entity (0: none).
+func lifeOf(lives []bodyLife, entity uint64) int {
+	for k, l := range lives {
+		if l.entity == entity {
+			return k + 1
+		}
+	}
+	return 0
 }
 
 // linkedPlayers counts players with at least one entity in their slots that no other player's slots name.
@@ -175,6 +254,8 @@ type bodies struct {
 	control map[int][]bodyLink
 	// listed marks entities named in a character slot (not found by the fallback heuristic).
 	listed map[uint64]bool
+	// lives holds each player's lives in Team Deathmatch (splitLives); nil in other modes.
+	lives map[int][]bodyLife
 }
 
 // controlled returns the body a multi-body player controls at tick (0: none).
@@ -225,6 +306,20 @@ func (r *Reader) linkBodies(positions map[uint64]int) bodies {
 		}
 		if len(distinct) > 1 {
 			res.control[playerIndex] = ls
+		}
+		if r.Header.MatchType == TeamDeathmatch {
+			// Each respawn is a new body: the slot timeline (which the multi-body tracking above follows
+			// already) also cuts the track into lives. Bodies another player's slot names are left out.
+			own := make([]bodyLink, 0, len(ls))
+			for _, l := range ls {
+				if l.entity == 0 || claimed[l.entity] == playerIndex {
+					own = append(own, l)
+				}
+			}
+			if res.lives == nil {
+				res.lives = make(map[int][]bodyLife)
+			}
+			res.lives[playerIndex] = splitLives(own)
 		}
 	}
 	for entity, playerIndex := range claimed {

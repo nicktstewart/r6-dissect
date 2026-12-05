@@ -124,16 +124,19 @@ type PostureChange struct {
 	Gait  int    `json:"gait,omitempty"`
 	Lean  int    `json:"lean,omitempty"`
 	ADS   bool   `json:"ads,omitempty"`
+	Life  int    `json:"life,omitempty"` // the life (PlayerMovement.Lives), Team Deathmatch only
 }
 
 type postureAt struct {
-	tick int
-	p    posture
+	tick   int
+	p      posture
+	entity uint64 // the body read
 }
 
 // attachPostures turns each track's posture readings into changes: readings whose tick exceeds a later
 // one's are dropped (the opening snapshot's wrong ticks, as for samples), and with a death tick the list
-// ends there.
+// ends there. A track with lives (Team Deathmatch) numbers each change with its body's life, and each
+// life's changes end at its death.
 func attachPostures(tracks map[uint64]*PlayerMovement, readings map[uint64][]postureAt, clock roundClock) {
 	trim := os.Getenv("R6_KEEP_AFTER_DEATH") != "1"
 	for key, track := range tracks {
@@ -146,10 +149,26 @@ func attachPostures(tracks map[uint64]*PlayerMovement, readings map[uint64][]pos
 		}
 		var last PostureChange
 		for k, x := range list {
-			if !keep[k] || (trim && track.DeathTick > 0 && x.tick > track.DeathTick) {
+			if !keep[k] {
 				continue
 			}
-			c := PostureChange{State: postureStates[x.p.state], Gait: int(x.p.gait), Lean: x.p.lean, ADS: x.p.ads}
+			life := 0
+			if track.Lives != nil {
+				for _, l := range track.Lives {
+					if l.Entity == x.entity {
+						life = l.Life
+						if trim && l.DeathTick > 0 && x.tick > l.DeathTick {
+							life = -1
+						}
+					}
+				}
+				if life < 0 {
+					continue
+				}
+			} else if trim && track.DeathTick > 0 && x.tick > track.DeathTick {
+				continue
+			}
+			c := PostureChange{State: postureStates[x.p.state], Gait: int(x.p.gait), Lean: x.p.lean, ADS: x.p.ads, Life: life}
 			if len(track.Postures) > 0 && c == last {
 				continue
 			}

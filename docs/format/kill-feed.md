@@ -154,6 +154,23 @@ and scoreboard round deaths equal feed deaths for every player.
 With movement, Y11S3 and Y11S4 deaths also carry the killing hit from the dead character's animation table:
 `hitDamage`, `hitSide`, `hitZone` and `hitHead` ([Posture](entities.md#posture)).
 
+### Team Deathmatch
+
+Outside Team Deathmatch `deaths` holds one death per player. In Team Deathmatch it holds every death of the round,
+one entry per [timeline](timeline.md) kill, team kill or suicide, in tick order:
+
+- `timelineTick` is the timeline event's tick; `scoreboardTick` the nearest unused rise of the victim's scoreboard
+  death total within 300 ticks. `tick` is the earlier of the two, as above (the timeline's in practice: the
+  scoreboard follows 0–29 ticks later, median 4); `source` is `timeline` or `timeline+scoreboard`.
+- `killer` is the timeline's killer (empty for a suicide); `life` counts the victim's deaths from 1, so death `n`
+  ends life `n` of the player's [movement track](entities.md#lives-team-deathmatch).
+- `feedTick` and `statusTick` are not set: the feed rows are recycled and the team status gives one death only.
+- With movement each death takes the killing hit from the dead table of the body of the life it ended.
+
+On three local rounds (413 deaths) every death got a killing hit, and 393 a scoreboard tick. Of the other 20, 18
+belong to a player who left during the round and the player who joined in their place: the leaver's scoreboard row
+holds only the joiner's 5 deaths, and the joiner has no row of their own.
+
 ## Not decoded
 
 - The down (DBNO) tick in this channel (it is in the [health component](health.md)).

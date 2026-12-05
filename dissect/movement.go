@@ -43,8 +43,32 @@ type MovementSample struct {
 	// Stance is the posture (aim.go): 1 standing, 0 crouched, −1 prone or downed (health tells which),
 	// in between while changing.
 	Stance float32 `json:"stance"`
-	// Entity is the body this sample comes from, set only for players with several bodies (Skopos).
+	// Entity is the body this sample comes from, set only for players with several bodies (Skopos, and
+	// every player who respawned in Team Deathmatch).
 	Entity uint64 `json:"entity,omitempty"`
+	// Life is the player's life this sample belongs to (PlayerMovement.Lives), Team Deathmatch only.
+	Life int `json:"life,omitempty"`
+}
+
+// MovementLife is one life of a player in Team Deathmatch, where players respawn: each respawn spawns
+// a new body, which the player's character slot names (bodies.go: splitLives). A track holds the
+// samples of every life; a trail should break where Life changes.
+type MovementLife struct {
+	Life      int    `json:"life"`      // counted from 1; samples, postures and deaths[].life of this life carry it
+	Entity    uint64 `json:"entity"`    // the body
+	StartTick int    `json:"startTick"` // the slot names the body (0: in the opening snapshot)
+	// DeployTick is the life's first sample the player controls. A respawned body (or the body of a
+	// player who joined during the round) sends one position where it is created (near the team's
+	// starting spawn) and then usually nothing until the player deploys at the chosen spawn point
+	// 300–550 ticks later, often tens of metres away; DeployTick is then the second sample's tick
+	// (deployGapTicks, deployJump). Otherwise, and for a body in the opening snapshot, it is the first
+	// sample's. 0 when the life has no samples.
+	DeployTick int `json:"deployTick,omitempty"`
+	// EndTick is when the slot is cleared (0–10 ticks after the death) or names another body; 0 when the
+	// body is still controlled at the end of the recording.
+	EndTick int `json:"endTick,omitempty"`
+	// DeathTick is the tick of the death that ended the life (deaths[].tick); its samples end there.
+	DeathTick int `json:"deathTick,omitempty"`
 }
 
 type PlayerMovement struct {
@@ -55,9 +79,13 @@ type PlayerMovement struct {
 	// order first controlled; each sample then names its body.
 	Bodies []uint64 `json:"bodies,omitempty"`
 	// Static is set when the body never sent a position update; the one sample is its spawn position.
-	Static    bool             `json:"static,omitempty"`
-	DeathTick int              `json:"deathTick,omitempty"` // the track ends here (see trimAfterDeath)
-	Samples   []MovementSample `json:"samples"`
+	Static bool `json:"static,omitempty"`
+	// DeathTick: the track ends here (see trimAfterDeath). In Team Deathmatch it is set only when the
+	// last life ended in a death; Lives has each life's.
+	DeathTick int `json:"deathTick,omitempty"`
+	// Lives lists the player's lives in Team Deathmatch (every track there, also with one life).
+	Lives   []MovementLife   `json:"lives,omitempty"`
+	Samples []MovementSample `json:"samples"`
 	// Postures lists the character's posture each time it changes (posture.go, Y11S3 and Y11S4, with
 	// movement), also while the body does not move; each entry holds until the next one.
 	Postures []PostureChange `json:"postures,omitempty"`
@@ -109,6 +137,15 @@ func (r *Reader) readMovement() {
 		}
 	}
 	reacted := make(map[int]bool)
+	deathsOf := make(map[int][]int) // Team Deathmatch: every death of each player
+	reactedDeath := make(map[int]bool)
+	if links.lives != nil {
+		for k, d := range r.Deaths {
+			if p := r.PlayerIndexByUsername(d.Username); p >= 0 {
+				deathsOf[p] = append(deathsOf[p], k)
+			}
+		}
+	}
 	aimSamples := os.Getenv("R6_AIM_SAMPLES") == "1"
 	views := make(map[string][]viewSample, len(owners))
 	for i := indexFrom(r.b, movementMarker, 12); i >= 0; i = indexFrom(r.b, movementMarker, i+1) {
@@ -145,9 +182,20 @@ func (r *Reader) readMovement() {
 					if multi {
 						key = multiBodyKey(control)
 					}
-					postures[key] = append(postures[key], postureAt{tick, p})
+					postures[key] = append(postures[key], postureAt{tick: tick, p: p, entity: entity})
 				}
-				if k, ok := deathTicks[playerIndex]; ok && p.state == postureDead && !reacted[playerIndex] &&
+				if lives, respawns := links.lives[playerIndex]; respawns {
+					// Each death takes the dead table of the body of the life it ended.
+					if p.state == postureDead {
+						life := lifeOf(lives, entity)
+						for _, k := range deathsOf[playerIndex] {
+							if !reactedDeath[k] && r.Deaths[k].Life == life && applyDeathReaction(&r.Deaths[k], r.b, h, sc, tick, clock) {
+								reactedDeath[k] = true
+								break
+							}
+						}
+					}
+				} else if k, ok := deathTicks[playerIndex]; ok && p.state == postureDead && !reacted[playerIndex] &&
 					applyDeathReaction(&r.Deaths[k], r.b, h, sc, tick, clock) {
 					reacted[playerIndex] = true
 				}
@@ -219,7 +267,11 @@ func (r *Reader) readMovement() {
 	r.views = views
 	dropOutOfOrder(tracks)
 	r.addStaticBodies(tracks, links, tickAt, clock)
-	r.trimAfterDeath(tracks)
+	if links.lives != nil {
+		r.trimLives(tracks, links)
+	} else {
+		r.trimAfterDeath(tracks)
+	}
 	attachPostures(tracks, postures, clock)
 	r.Movement = make([]PlayerMovement, 0, len(tracks))
 	for _, player := range r.Header.Players {
@@ -249,6 +301,96 @@ func (r *Reader) readMovement() {
 	r.readDecals(clock, owners)
 	r.readReloads(clock)
 }
+
+// lifeDeathSlack is how many ticks a death may come after its life's end (the slot cleared) and still
+// end that life; the slot is cleared 0–10 ticks after the death tick.
+const lifeDeathSlack = 30
+
+// trimLives is trimAfterDeath for Team Deathmatch, where a track holds every life of a player
+// (links.lives). Each life takes the player's first unassigned death from its start to its end (plus
+// lifeDeathSlack); its samples after that death are dropped, and every sample is numbered with its
+// life. A track without lives (a player linked by the fallback heuristic) ends at the first death.
+// R6_KEEP_AFTER_DEATH=1 keeps the samples after each death.
+func (r *Reader) trimLives(tracks map[uint64]*PlayerMovement, links bodies) {
+	keep := os.Getenv("R6_KEEP_AFTER_DEATH") == "1"
+	deaths := make(map[string][]int) // death ticks per player, in tick order
+	for _, d := range r.Deaths {
+		deaths[d.Username] = append(deaths[d.Username], d.Tick)
+	}
+	for _, track := range tracks {
+		playerIndex, ok := links.owner[track.Entity]
+		lives := links.lives[playerIndex]
+		if !ok || len(lives) == 0 {
+			if ds := deaths[track.Username]; len(ds) > 0 {
+				track.DeathTick = ds[0]
+				if !keep {
+					k := sort.Search(len(track.Samples), func(i int) bool { return track.Samples[i].Tick > ds[0] })
+					track.Samples = track.Samples[:k]
+				}
+			}
+			continue
+		}
+		track.Lives = make([]MovementLife, len(lives))
+		next := 0
+		for k, l := range lives {
+			ml := MovementLife{Life: k + 1, Entity: l.entity, StartTick: l.start}
+			if l.end >= 0 {
+				ml.EndTick = l.end
+			}
+			ds := deaths[track.Username]
+			for next < len(ds) && ds[next] < l.start {
+				next++ // a death before this life began (no body linked for it)
+			}
+			if next < len(ds) && (l.end < 0 || ds[next] <= l.end+lifeDeathSlack) {
+				ml.DeathTick = ds[next]
+				next++
+			}
+			track.Lives[k] = ml
+		}
+		track.DeathTick = track.Lives[len(lives)-1].DeathTick
+		out := track.Samples[:0]
+		for _, s := range track.Samples {
+			entity := track.Entity
+			if s.Entity != 0 {
+				entity = s.Entity
+			}
+			s.Life = lifeOf(lives, entity)
+			if s.Life > 0 && !keep {
+				if d := track.Lives[s.Life-1].DeathTick; d > 0 && s.Tick > d {
+					continue
+				}
+			}
+			out = append(out, s)
+		}
+		track.Samples = out
+		// A respawned body first sends one position where it was created (near the team's starting spawn),
+		// then nothing until the player deploys at the chosen spawn point 300–550 ticks later.
+		for k := range track.Samples {
+			s := track.Samples[k]
+			if s.Life <= 0 || (k > 0 && track.Samples[k-1].Life == s.Life) {
+				continue
+			}
+			l := &track.Lives[s.Life-1]
+			l.DeployTick = s.Tick
+			if l.StartTick == 0 || k+1 >= len(track.Samples) || track.Samples[k+1].Life != s.Life {
+				continue // the opening snapshot: the body is at its spawn
+			}
+			n := track.Samples[k+1]
+			dx, dy, dz := float64(n.X-s.X), float64(n.Y-s.Y), float64(n.Z-s.Z)
+			if n.Tick-s.Tick > deployGapTicks || dx*dx+dy*dy+dz*dz > deployJump*deployJump {
+				l.DeployTick = n.Tick
+			}
+		}
+	}
+}
+
+// A life's first sample is where the body was created, before the player deployed (trimLives), when
+// the next sample comes more than deployGapTicks later or more than deployJump metres away (a respawn
+// 81 ticks after the death deployed 39 ticks after its creation, 32 m away).
+const (
+	deployGapTicks = 150
+	deployJump     = 5
+)
 
 // trimAfterDeath drops a body's position updates after its death; the body keeps updating for
 // seconds afterwards. With the exact death tick (Y11S2+: the kill feed row's tick, else the team

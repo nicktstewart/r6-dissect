@@ -872,7 +872,11 @@ func (r *Reader) flagRappelEvents() {
 	for k := range r.Deaths {
 		d := &r.Deaths[k]
 		d.VictimOnRappel = r.onRappel(d.Username, d.Tick) != nil
-		if name := killer[d.Username]; name != "" {
+		name := killer[d.Username]
+		if d.Killer != "" {
+			name = d.Killer // Team Deathmatch: each death names its killer
+		}
+		if name != "" {
 			d.KillerOnRappel = r.onRappel(name, d.Tick) != nil
 		}
 	}

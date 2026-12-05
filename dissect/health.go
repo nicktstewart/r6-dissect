@@ -256,6 +256,22 @@ type clockAt func(tick int) (phase string, clock float64)
 // folded from the snapshot and prep records, and events are read from the last full reset on (for
 // defenders, whose snapshot is current, from the snapshot).
 func buildPlayerHealth(recs []healthRecord, actionStart int, at clockAt) PlayerHealth {
+	return buildHealth(recs, actionStart, at, false)
+}
+
+// respawnHealthTicks is how long after a respawn without the health value the full health may come and
+// still be part of the respawn (28–53 ticks on local rounds).
+const respawnHealthTicks = 100
+
+// buildHealth is buildPlayerHealth, for a mode with respawns (Team Deathmatch) when respawns is set.
+// There a death is never undone. While the player waits to respawn the state goes dead, 5, dead, and
+// sometimes wounded; those records are skipped. The respawn is the first record after the death that
+// sets the state healthy (or boosted) or the health above 0. With the health it is on the tick the
+// new body is linked (bodies.go); a state alone comes 28–53 ticks before the health, which is then
+// folded into the respawn, or alone when the player died at full health. It adds a "respawn" event
+// (Before 0, After the new health) and a timeline sample, and clears DeathTick, which then holds only
+// a death the round ended in.
+func buildHealth(recs []healthRecord, actionStart int, at clockAt, respawns bool) PlayerHealth {
 	var ph PlayerHealth
 	// The spawn is the last record before action that resets health to the maximum, or the snapshot.
 	spawn := -1
@@ -305,6 +321,7 @@ func buildPlayerHealth(recs []healthRecord, actionStart int, at clockAt) PlayerH
 	deathStart, deathSample := -1, -1 // the death's first event and its timeline sample
 	var beforeDeath healthFold
 	maxRise, maxRiseTick := 0, -1 // the last rise of the maximum without the health (armor in two records)
+	respawnTick := -1             // a respawn whose record had no health (respawns only)
 	for k := spawn + 1; k < len(recs); k++ {
 		rec := recs[k]
 		if rec.snapshot {
@@ -314,6 +331,45 @@ func buildPlayerHealth(recs []healthRecord, actionStart int, at clockAt) PlayerH
 			atAction, actionSeen = f, true
 		}
 		prev := f
+		if respawns && f.state == stateDead {
+			hp, hasHP := rec.get(healthHP)
+			state, hasState := rec.get(healthState)
+			if !(hasHP && hp > 0) && !(hasState && (int(state) == stateHealthy || int(state) == stateBoosted)) {
+				continue
+			}
+			f.apply(rec)
+			if f.state == stateDead || f.state == stateDowned {
+				f.state = stateHealthy
+			}
+			if !hasHP {
+				// The full health comes in a record 28–53 ticks later, or never when the player died at full
+				// health (a one-shot kill sends no health) and so it did not change.
+				f.hp = f.max
+			}
+			ph.Timeline = append(ph.Timeline, sample(rec.tick, f))
+			ph.Events = append(ph.Events, event(rec.tick, "respawn", 0, f.hp))
+			ph.DeathTick, deathStart = 0, -1
+			respawnTick = -1
+			if !hasHP {
+				respawnTick = rec.tick
+			}
+			continue
+		}
+		if respawnTick >= 0 {
+			// A respawn without the health: the next record, when it sets full health soon after, is part of it.
+			g := f
+			g.apply(rec)
+			_, hasHP := rec.get(healthHP)
+			if hasHP && g.hp == g.max && g.state == f.state && rec.tick-respawnTick <= respawnHealthTicks {
+				f = g
+				ph.Timeline[len(ph.Timeline)-1].Health, ph.Timeline[len(ph.Timeline)-1].Max = f.hp, f.max
+				e := &ph.Events[len(ph.Events)-1]
+				e.After, e.Amount = f.hp, f.hp
+				respawnTick = -1
+				continue
+			}
+			respawnTick = -1
+		}
 		f.apply(rec)
 		if (f.state == stateDowned || f.state == stateDead) && f.state != prev.state {
 			// a down or death leaves 0 health; the record often holds only the state (a headshot)
@@ -501,7 +557,7 @@ func (r *Reader) readHealth() {
 		if !ok {
 			continue
 		}
-		ph := buildPlayerHealth(rs, clock.actionStart, at)
+		ph := buildHealth(rs, clock.actionStart, at, r.Header.MatchType == TeamDeathmatch)
 		ph.Username, ph.TeamIndex = p.Username, p.TeamIndex
 		if raw {
 			for _, x := range rs {
@@ -514,7 +570,48 @@ func (r *Reader) readHealth() {
 		}
 		r.Health = append(r.Health, ph)
 	}
+	if r.Header.MatchType == TeamDeathmatch {
+		r.creditRespawnHealth()
+		return
+	}
 	r.creditHealth()
+}
+
+// creditRespawnHealth names the source of each lethal hit in Team Deathmatch: the killer, weapon and
+// headshot flag of the timeline kill (respawnDeaths: matchFeedback's rows come from the timeline) of the
+// same victim nearest the hit, within timelineMatchTicks. SourceBy is "timeline".
+func (r *Reader) creditRespawnHealth() {
+	used := make([]bool, len(r.MatchFeedback))
+	for i := range r.Health {
+		ph := &r.Health[i]
+		for k := range ph.Events {
+			e := &ph.Events[k]
+			if e.Type != "damage" || !e.Lethal {
+				continue
+			}
+			best, bestD := -1, timelineMatchTicks+1
+			for j, u := range r.MatchFeedback {
+				if used[j] || (u.Type != Kill && u.Type != Death) || u.Tick == 0 {
+					continue
+				}
+				if victim := u.Target; (u.Type == Kill && victim != ph.Username) || (u.Type == Death && u.Username != ph.Username) {
+					continue
+				}
+				if d := absInt(u.Tick - e.Tick); d < bestD {
+					best, bestD = j, d
+				}
+			}
+			if best < 0 {
+				continue
+			}
+			used[best] = true
+			if u := r.MatchFeedback[best]; u.Type == Kill {
+				e.Source, e.SourceBy = u.Username, fromTimeline
+				e.Weapon, e.WeaponName = u.Weapon, u.WeaponName
+				e.Headshot = u.Headshot != nil && *u.Headshot
+			}
+		}
+	}
 }
 
 // downedDeath reports a player who died while downed.
