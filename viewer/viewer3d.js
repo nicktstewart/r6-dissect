@@ -1181,6 +1181,13 @@ void applyCuts() {
     }
     if (!under) discard;
   }
+  if (uCutMode == 4) { // board floors leave out hatches and breakable floors, which draw their own boards
+    for (int i = 0; i < 128; i++) {
+      if (i >= uSlabCount) break;
+      vec3 lo = uSlabs[2 * i].xyz - vec3(0.0, 0.0, 0.5), hi = uSlabs[2 * i + 1].xyz + vec3(0.0, 0.0, 0.5);
+      if (all(greaterThanEqual(vCutWorld, lo)) && all(lessThanEqual(vCutWorld, hi))) discard;
+    }
+  }
   if (uCutCount == 0) return;
   vec2 g = floor((vCutWorld.xy - uGridOrigin) / ${GRID_CELL.toFixed(1)});
   if (g.x < 0.0 || g.y < 0.0 || g.x >= uGridDim.x || g.y >= uGridDim.y) return;
