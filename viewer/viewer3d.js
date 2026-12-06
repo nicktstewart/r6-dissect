@@ -1489,6 +1489,35 @@ function recordCuts(cuts, r, low) {
     const pn = panelOf(c.object, c.position);
     if (pn && pn.shape === "wall") layered.add(pn); // a hatch's or floor's own cuts are its boards
   }
+  // A bullet or pellet alone leaves a pinhole (the input's radius, about 1 cm). A chunk of its `fragments` size
+  // breaks out only once `minChunks` hits (4 for bullets and pellets) have landed within that size of each other
+  // on the same object: a close shotgun blast opens a wall at once, a rifle opens it by a sustained spray, and
+  // pellets from range only mark it (Kafe round 1: a Bailiff 410 from 5 m left marks; from 1 to 4 m an M590A1
+  // opened the wall). Each pellet's hit is listed once per layer it reached; repeats 3 cm apart in one tick count
+  // once. openAt gives the time each hit's chunk opens, or none.
+  const openAt = new Map();
+  {
+    const byObj = new Map();
+    for (const c of r.cuts) {
+      const inp = view.inputs[c.source];
+      if (!inp || !inp.fragments || !inp.minChunks) continue;
+      const k = String(c.object);
+      if (!byObj.has(k)) byObj.set(k, []);
+      byObj.get(k).push(c);
+    }
+    const far = (a, b, m) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > m;
+    for (const list of byObj.values()) {
+      list.sort((a, b) => a.time.time - b.time.time);
+      const hits = [];
+      for (const c of list) if (!hits.some((h) => h.time.tick === c.time.tick && !far(h.position, c.position, 0.03))) hits.push(c);
+      for (const c of list) {
+        const inp = view.inputs[c.source];
+        const R = Math.max(inp.fragments * (c.scale || 1), inp.radius);
+        const near = hits.filter((h) => !far(h.position, c.position, R)).map((h) => Math.max(h.time.time, c.time.time)).sort((a, b) => a - b);
+        if (near.length >= inp.minChunks) openAt.set(c, near[inp.minChunks - 1]);
+      }
+    }
+  }
   for (const c of r.cuts) {
     const onReinforcement = /reinforc/i.test(c.on || "");
     if ((c.on !== "map" && !onReinforcement) || isObject(c.object)) continue;
@@ -1514,12 +1543,18 @@ function recordCuts(cuts, r, low) {
     const plane = basis(normalOf(pn, slab, c.position)); // the wall's or floor's plane, so all its holes share one grid
     if (inp.fragments) {
       const { n, u, v } = plane;
+      const opens = !inp.minChunks || openAt.has(c); // levels before minChunks: every hit opens
+      if (!opens) { // a mark: the pinhole only
+        cuts.push({ t, o: c.position, u, v, n, r: inp.radius, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: 0.04, discs: [] });
+        continue;
+      }
+      const t2 = openAt.get(c) ?? t;
       const R = Math.max(inp.fragments * s, inp.radius);
-      cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: cellOf(R), discs: [] });
+      cuts.push({ t: t2, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: cellOf(R), discs: [] });
       if (pn && inp.pieces && !frame && strength >= 1000) { // shotguns: rifle sprays leave plaster between holes
         const key = `${c.source} ${c.time.tick} ${c.object}`, pu = dot(c.position, u), pv = dot(c.position, v);
         let sh = shots.get(key);
-        if (!sh) shots.set(key, (sh = { t, flags, u, v, n, pn, d: dot(c.position, n), depth: slab ? 0.6 : 0.32, piece: inp.pieces[1], lo: [pu, pv], hi: [pu, pv] }));
+        if (!sh) shots.set(key, (sh = { t: t2, flags, u, v, n, pn, d: dot(c.position, n), depth: slab ? 0.6 : 0.32, piece: inp.pieces[1], lo: [pu, pv], hi: [pu, pv] }));
         sh.lo = [Math.min(sh.lo[0], pu - R), Math.min(sh.lo[1], pv - R)];
         sh.hi = [Math.max(sh.hi[0], pu + R), Math.max(sh.hi[1], pv + R)];
       }
