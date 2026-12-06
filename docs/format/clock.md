@@ -59,6 +59,10 @@ prep, the one after it planted. Times are interpolated between readings; the who
 - **After a countdown ends** (time out, the defuser timer at 0, the round's end) `clock` reads 0 while `time` keeps
   running by ticks.
 - No timer reading repeats for more than 10 ticks in any countdown (1,133 rounds checked).
+- **No timer at all.** Solo custom games write no timer markers (Y11S4). Without this fallback every `time` was 0,
+  so the viewer showed a round's destruction all at 0:00. `phase` is empty, `clock` 0, and `time` the
+  recording's own seconds since its first frame, from the frame time table (`Reader.TickSeconds`,
+  [overview](overview.md)). A custom-game VOD lined up with its replays this way to the frame.
 
 ### Plants that complete after 0:00
 

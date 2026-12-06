@@ -660,6 +660,9 @@ type roundClock struct {
 	actionLength float64 // seconds on the action timer at its start
 	plantElapsed float64 // seconds of action before the plant
 	plantTick    int     // the completed plant, when the action timer's readings end before it (else 0)
+	// The frame time table, for replays with no timer at all (custom games): elapsed is then the
+	// recording's own time since its first frame, with no phase or timer reading.
+	frames *frameTable
 }
 
 type clockPhase struct {
@@ -726,6 +729,9 @@ func (r *Reader) newRoundClock(plantFrames []defuserFrame) roundClock {
 		}
 	}
 	if len(rates) == 0 {
+		if len(r.frames.seconds) > 0 {
+			rc.frames = &r.frames
+		}
 		return rc
 	}
 	sort.Float64s(rates)
@@ -805,7 +811,10 @@ func longestTickRun(pts []clockPoint) []clockPoint {
 // at returns the phase, the timer reading and the seconds since the action phase began.
 func (rc roundClock) at(tick int) (phase string, clock, elapsed float64) {
 	if len(rc.phases) == 0 {
-		return "", 0, 0
+		if rc.frames == nil {
+			return "", 0, 0
+		}
+		return "", 0, round2(rc.frames.since(tick))
 	}
 	ph, end, idx := rc.phases[0], 0, 0
 	for k := 1; k < len(rc.phases); k++ {

@@ -181,6 +181,22 @@ func (ft *frameTable) at(tick int) (float64, bool) {
 	return ft.seconds[k-1] + f*(ft.seconds[k]-ft.seconds[k-1]), true
 }
 
+// since returns the seconds from the table's first frame to tick, holding the first or last time for a
+// tick outside the table.
+func (ft *frameTable) since(tick int) float64 {
+	if s, ok := ft.at(tick); ok {
+		return s - ft.seconds[0]
+	}
+	first := int(ft.first)
+	if ft.frames != nil {
+		first = int(ft.frames[0])
+	}
+	if tick < first {
+		return 0
+	}
+	return ft.seconds[len(ft.seconds)-1] - ft.seconds[0]
+}
+
 // TickSeconds returns the recording time in seconds at tick from the container's frame time table, and
 // false when the replay has no table (single-stream files before V7, or a prefix that did not read)
 // or tick lies outside it. Differences of TickSeconds are real time: during the action phase
