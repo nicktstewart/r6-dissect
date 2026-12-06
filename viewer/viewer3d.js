@@ -1204,7 +1204,7 @@ function partOf(o) {
   if (/breakablewall/.test(n)) return "soft";
   if (/breakablerailing/.test(n)) return "railing";
   if (/breakablehatch/.test(n)) return "hatch";
-  if (/breakabledecor/.test(n)) return "decor";
+  if (/breakabledecor/.test(n) || /^decor/.test(n)) return "decor"; // posters on soft walls too (level format 10)
   if (/breakablestairs/.test(n)) return "ground"; // breakable stair treads are floor, not furniture
   if (/breakablefloor/.test(n)) return levelHasHatches ? "floor" : "hatch";
   if (/breakablewindow/.test(n)) return "window";
