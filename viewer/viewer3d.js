@@ -232,14 +232,61 @@ function aimFree() {
 }
 
 // Shift and Ctrl: the floor above or below, and the camera with it by that floor's height
+// Shift and Ctrl: the floor above or below, with the camera at a player's head height on it (as in the game)
+const HEAD = 1.6;
 function floorStep(dir) {
   const i = S.floor + dir;
   if (i < 0 || i >= S.floors.length) return;
-  const dz = (view.floorZ[i] ?? 0) - (view.floorZ[S.floor] ?? 0);
-  camera.position.z += dz;
+  camera.position.z = standZ(i) + HEAD;
   aimFree();
   S.follow = null;
   V.setFloor(i);
+}
+
+// standZ: the height players stand at on a floor, checked against the level when there is one (levelFloors).
+function standZ(i) {
+  return view.levelFloorZ?.[i] ?? view.floorZ[i] ?? 0;
+}
+
+// levelFloors checks each floor's height against the level: the players' most common height when the level has a
+// floor there, else the height with the most upward-facing area in the floor's band (from the floor plans; 4 m
+// when open above or below).
+function levelFloors(g) {
+  const area = new Map(); // 10 cm bin -> m²
+  // only where the round's players went: the streets and roofs around a building are flat too
+  const box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of S.players) for (let k = 0; k < p.samples.length; k += 10) {
+    const q = p.samples[k];
+    box[0] = Math.min(box[0], q.x); box[1] = Math.min(box[1], q.y); box[2] = Math.max(box[2], q.x); box[3] = Math.max(box[3], q.y);
+  }
+  for (const { pos, idx } of g.parts) {
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+      const cx = (pos[a] + pos[b] + pos[c]) / 3, cy = (pos[a + 1] + pos[b + 1] + pos[c + 1]) / 3;
+      if (cx < box[0] || cx > box[2] || cy < box[1] || cy > box[3]) continue;
+      const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+      const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz);
+      if (!len || Math.abs(nz) / len < 0.95) continue;
+      const k = Math.round((pos[a + 2] + pos[b + 2] + pos[c + 2]) / 3 / 0.1);
+      area.set(k, (area.get(k) || 0) + len / 2);
+    }
+  }
+  return S.floors.map((f, i) => {
+    const lo = f.z[0] ?? (f.z[1] !== null ? f.z[1] - 4 : -Infinity);
+    const hi = f.z[1] ?? (f.z[0] !== null ? f.z[0] + 4 : Infinity);
+    let best = null;
+    let near = 0; // area at the players' own height
+    for (const [k, m] of area) {
+      if (k * 0.1 >= lo && k * 0.1 < hi && (!best || m > best.m)) best = { k, m };
+      if (Math.abs(k * 0.1 - view.floorZ[i]) <= 0.15) near += m;
+    }
+    // where players stand is right when the level has a real floor there (Kafe 1F: 0.0 m, not the street at
+    // 0.5 m); a stair landing has little area (Kafe 3F: 6.8 m, the floor is at 8.8 m)
+    if (!best || near >= 0.2 * best.m) return view.floorZ[i];
+    return best.k * 0.1;
+  });
 }
 
 const FLY_SPEED = 6, FLY_SLOW = 1.5; // m/s
@@ -1101,6 +1148,7 @@ function parseModel(buf, name) {
       level.updateMatrixWorld(true);
       level.traverse((o) => { o.matrixAutoUpdate = false; });
       grid = buildGrid(level);
+      view.levelFloorZ = levelFloors(grid);
       setModel({ name, scene: level });
       resolve();
     }, (err) => { setStatus3d(`Could not read the map model: ${err.message || err}`); resolve(); });
