@@ -1489,18 +1489,22 @@ function recordCuts(cuts, r, low) {
     const pn = panelOf(c.object, c.position);
     if (pn && pn.shape === "wall") layered.add(pn); // a hatch's or floor's own cuts are its boards
   }
-  // A bullet or pellet alone leaves a pinhole (the input's radius, about 1 cm). A chunk of its `fragments` size
-  // breaks out only once `minChunks` hits (4 for bullets and pellets) have landed within that size of each other
-  // on the same object: a close shotgun blast opens a wall at once, a rifle opens it by a sustained spray, and
-  // pellets from range only mark it (Kafe round 1: a Bailiff 410 from 5 m left marks; from 1 to 4 m an M590A1
-  // opened the wall). Each pellet's hit is listed once per layer it reached; repeats 3 cm apart in one tick count
-  // once. openAt gives the time each hit's chunk opens, or none.
+  // The game picks a shotgun pellet's input by range: point-blank and near (to about 6 m, strength 1850) or far
+  // (strength 150, smaller fragments). Strong hits (1000 and more: near pellets, slugs) break their chunk at once:
+  // in a custom game one M590A1 shot from 4 to 5 m opened see-through holes in Clubhouse's gym, plank and shutter
+  // walls. Weaker hits (far pellets, bullets) mark the face they hit (a dark mark, not through the wall); a chunk
+  // of the face breaks out only once `minChunks` hits (4) have landed within 1.5 times the input's `fragments` of
+  // each other on that object: five far ITA12S shots grouped on Bank stripped a 0.6 m patch of the near face, five
+  // spread wider on Clubhouse left only marks, and a Bailiff 410 from 5 m on Kafe left marks. Each pellet's hit is
+  // listed once per layer it reached; repeats 3 cm apart in one tick count once. openAt gives the time each weak
+  // hit's chunk opens, or none.
+  const STRONG = 1000, FACE = 0.05; // FACE: the depth of a cut that opens only the face it is on
   const openAt = new Map();
   {
     const byObj = new Map();
     for (const c of r.cuts) {
       const inp = view.inputs[c.source];
-      if (!inp || !inp.fragments || !inp.minChunks) continue;
+      if (!inp || !inp.fragments || !inp.minChunks || Math.max(...(inp.strength || [0])) >= STRONG) continue;
       const k = String(c.object);
       if (!byObj.has(k)) byObj.set(k, []);
       byObj.get(k).push(c);
@@ -1512,7 +1516,7 @@ function recordCuts(cuts, r, low) {
       for (const c of list) if (!hits.some((h) => h.time.tick === c.time.tick && !far(h.position, c.position, 0.03))) hits.push(c);
       for (const c of list) {
         const inp = view.inputs[c.source];
-        const R = Math.max(inp.fragments * (c.scale || 1), inp.radius);
+        const R = Math.max(inp.fragments * 1.5, inp.radius);
         const near = hits.filter((h) => !far(h.position, c.position, R)).map((h) => Math.max(h.time.time, c.time.time)).sort((a, b) => a - b);
         if (near.length >= inp.minChunks) openAt.set(c, near[inp.minChunks - 1]);
       }
@@ -1543,14 +1547,15 @@ function recordCuts(cuts, r, low) {
     const plane = basis(normalOf(pn, slab, c.position)); // the wall's or floor's plane, so all its holes share one grid
     if (inp.fragments) {
       const { n, u, v } = plane;
-      const opens = !inp.minChunks || openAt.has(c); // levels before minChunks: every hit opens
-      if (!opens) { // a mark: the pinhole only
-        cuts.push({ t, o: c.position, u, v, n, r: inp.radius, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: 0.04, discs: [] });
+      const strong = strength >= STRONG || !inp.minChunks; // levels before minChunks: every hit opens
+      const through = slab ? 0.6 : 0.32;
+      if (!strong && !openAt.has(c)) { // a mark: a pinhole in the face it is on
+        cuts.push({ t, o: c.position, u, v, n, r: inp.radius, depth: slab ? through : FACE, kind: 4, flags, cell: 0.04, discs: [] });
         continue;
       }
       const t2 = openAt.get(c) ?? t;
       const R = Math.max(inp.fragments * s, inp.radius);
-      cuts.push({ t: t2, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: cellOf(R), discs: [] });
+      cuts.push({ t: t2, o: c.position, u, v, n, r: R, depth: strong || slab ? through : FACE, kind: 4, flags, cell: cellOf(R), discs: [] });
       if (pn && inp.pieces && !frame && strength >= 1000) { // shotguns: rifle sprays leave plaster between holes
         const key = `${c.source} ${c.time.tick} ${c.object}`, pu = dot(c.position, u), pv = dot(c.position, v);
         let sh = shots.get(key);
