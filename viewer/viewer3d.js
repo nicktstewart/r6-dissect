@@ -1096,6 +1096,7 @@ function partOf(o) {
   if (/breakablefloor/.test(n)) return levelHasHatches ? "floor" : "hatch";
   if (/breakablewindow/.test(n)) return "window";
   if (/breakableobject/.test(n)) return "object";
+  if (/^plateboards/.test(n)) return "boards"; // a plate with joists on it, lifted over them (level format 8)
   if (/^plate/.test(n)) return "plate";
   if (/^ground/.test(n)) return "ground";
   if (/hatch/.test(n)) return "hatch";
@@ -1108,7 +1109,7 @@ const PLATE_LIFT = 0.08;
 // One colour, one meaning: destructible walls and banisters orange, hatches yellow, glass light blue, furniture
 // and props light brown; reinforcements blue and barricades red (above). Everything else, breakable floors
 // included, is grey.
-const PART_COLORS = { soft: 0xe5843f, railing: 0xe5843f, hatch: 0xe3c34a, floor: 0x9aa2ac, window: 0xa9d4ee, object: 0xc4a47c, plate: 0x7d8691, ground: 0x7a838e, structure: 0xa6aeb8 };
+const PART_COLORS = { soft: 0xe5843f, railing: 0xe5843f, hatch: 0xe3c34a, floor: 0x9aa2ac, window: 0xa9d4ee, object: 0xc4a47c, plate: 0x7d8691, boards: 0x9aa2ac, ground: 0x7a838e, structure: 0xa6aeb8 };
 
 // levelMaterial: soft walls and hatches can be cut open by the round's holes and blasts; glass is see-through
 function levelMaterial(part) {
@@ -1118,6 +1119,7 @@ function levelMaterial(part) {
   if (part === "soft" || part === "hatch" || part === "floor") cutMaterial(m, 2); // studs and joists: only what breaks them
   if (part === "railing") cutMaterial(m, 0); // banisters break under every cut, bullets included
   if (part === "plate") cutMaterial(m, 3); // the boards of floors over joists
+  if (part === "boards") cutMaterial(m, 4); // the same, drawn wherever they are: r6-maps found the joists under them
   return m;
 }
 
@@ -1198,8 +1200,8 @@ void applyCuts() {
     // reinforcement (mode 1) only hard breaches; floor boards over joists (mode 3) only cuts on a floor
     if (uCutMode == 1 && (flags & 2) == 0) continue;
     if (uCutMode == 2 && (flags & 1) == 0) continue;
-    if (uCutMode == 3 && (flags & 4) == 0) continue;
-    if ((uCutMode == 0 || uCutMode == 3) && (flags & 8) != 0) continue;
+    if (uCutMode >= 3 && (flags & 4) == 0) continue;
+    if ((uCutMode == 0 || uCutMode >= 3) && (flags & 8) != 0) continue;
     vec4 t1 = cutAt(b + 1);
     if (kind == 1) { if (dot(d, d) < t1.w * t1.w) discard; continue; }
     vec4 t2 = cutAt(b + 2);
