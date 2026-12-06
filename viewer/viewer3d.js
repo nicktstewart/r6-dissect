@@ -117,7 +117,7 @@ stage.appendChild(bar);
 
 function camTitle(c) {
   return {
-    orbit: "Drag to orbit, right-drag to pan, wheel zooms to the pointer. W A S D to move, Q and E down and up, Shift faster. Double-click a spot to focus it, F to frame the round. V cycles cameras",
+    orbit: "As in the game's replay: drag to look around, W A S D to move, wheel (or Q and E) down and up, Alt slower, Shift and Ctrl a floor up and down. Double-click a spot to go to it, F to frame the round. V cycles cameras",
     follow: "Behind the followed player, looking where they aim (click a player to follow). Drag to swing around, wheel for distance, double-click to reset",
     eyes: "The followed player's own view along their aim",
     top: "Straight down: drag to pan, wheel to zoom",
@@ -172,7 +172,7 @@ function setCamera(c) {
   const was = view.camera;
   view.camera = c;
   for (const b of bar.querySelectorAll("[data-cam]")) b.setAttribute("aria-pressed", String(b.dataset.cam === c));
-  controls.enabled = c === "orbit" || c === "top";
+  controls.enabled = c === "top"; // the free camera flies on its own (freeLook, fly)
   controls.enableRotate = c !== "top";
   controls.mouseButtons.LEFT = c === "top" ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
   view.focus = null;
@@ -181,6 +181,7 @@ function setCamera(c) {
     controls.target.copy(view.camTarget);
     if (controls.target.distanceTo(camera.position) < 2) controls.target.copy(camera.position).add(camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(4));
   }
+  if (c === "orbit") lookAlong(controls.target.clone().sub(camera.position));
   if (c === "top") {
     const t = controls.target;
     camera.position.set(t.x, t.y - 0.01, t.z + Math.max(25, camera.position.distanceTo(t)));
@@ -193,11 +194,16 @@ function setCamera(c) {
   V.draw();
 }
 
-// keys: V cycles cameras, F frames the round; W A S D / Q E move the free camera (Shift: faster)
+// keys: V cycles cameras, F frames the round. The free camera moves as the game's replay camera does: W A S D
+// across the ground where it faces, Q and E (or the wheel) down and up, Alt slower, Shift and Ctrl a floor up and
+// down.
 const FLY = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
 const held = new Set();
 window.addEventListener("keydown", (e) => {
-  if (!view.on || e.target.closest?.("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!view.on || e.target.closest?.("input, select, textarea") || e.metaKey) return;
+  if (e.key === "Alt") { held.add("Alt"); e.preventDefault(); return; }
+  if ((e.key === "Shift" || e.key === "Control") && !e.repeat && view.camera === "orbit") { floorStep(e.key === "Shift" ? 1 : -1); e.preventDefault(); return; }
+  if (e.ctrlKey || e.altKey) return;
   if (e.code === "KeyV") setCamera(CAMERAS[(CAMERAS.indexOf(view.camera) + 1) % CAMERAS.length]);
   if (e.code === "KeyF") { if (view.camera !== "orbit") setCamera("orbit"); frameRound(); }
   if (FLY.has(e.code)) {
@@ -205,19 +211,41 @@ window.addEventListener("keydown", (e) => {
     held.add(e.code);
     e.preventDefault();
   }
-  if (e.key === "Shift") held.add("Shift");
 });
-window.addEventListener("keyup", (e) => { held.delete(e.code); if (e.key === "Shift") held.delete("Shift"); });
+window.addEventListener("keyup", (e) => { held.delete(e.code); if (e.key === "Alt") held.delete("Alt"); });
 window.addEventListener("blur", () => held.clear());
 
-// fly moves the free camera and its target together, across the ground (W A S D) or up and down (E, Q), at a
-// speed that grows with how far out the camera is
+// the free camera's heading and pitch (radians): it turns about itself, like a player's view
+const look = { yaw: 0, pitch: -0.3 };
+function lookAlong(d) {
+  if (d.lengthSq() < 1e-8) return;
+  look.yaw = Math.atan2(d.y, d.x);
+  look.pitch = THREE.MathUtils.clamp(Math.atan2(d.z, Math.hypot(d.x, d.y)), -1.55, 1.55);
+  aimFree();
+}
+function aimFree() {
+  const d = new THREE.Vector3(Math.cos(look.pitch) * Math.cos(look.yaw), Math.cos(look.pitch) * Math.sin(look.yaw), Math.sin(look.pitch));
+  camera.up.set(0, 0, 1);
+  controls.target.copy(camera.position).addScaledVector(d, 4); // others read where the camera looks from the target
+  camera.lookAt(controls.target);
+  dirty = true;
+}
+
+// Shift and Ctrl: the floor above or below, and the camera with it by that floor's height
+function floorStep(dir) {
+  const i = S.floor + dir;
+  if (i < 0 || i >= S.floors.length) return;
+  const dz = (view.floorZ[i] ?? 0) - (view.floorZ[S.floor] ?? 0);
+  camera.position.z += dz;
+  aimFree();
+  S.follow = null;
+  V.setFloor(i);
+}
+
+const FLY_SPEED = 6, FLY_SLOW = 1.5; // m/s
 function fly(dt) {
   if (view.camera !== "orbit" || ![...held].some((k) => FLY.has(k))) return false;
-  const fwd = camera.getWorldDirection(new THREE.Vector3());
-  fwd.z = 0;
-  if (fwd.lengthSq() < 1e-6) fwd.set(0, 1, 0);
-  fwd.normalize();
+  const fwd = new THREE.Vector3(Math.cos(look.yaw), Math.sin(look.yaw), 0);
   const right = new THREE.Vector3(fwd.y, -fwd.x, 0);
   const m = new THREE.Vector3();
   if (held.has("KeyW")) m.add(fwd);
@@ -227,10 +255,9 @@ function fly(dt) {
   if (held.has("KeyE")) m.z += 1;
   if (held.has("KeyQ")) m.z -= 1;
   if (!m.lengthSq()) return false;
-  const speed = Math.max(4, camera.position.distanceTo(controls.target) * 0.9) * (held.has("Shift") ? 3 : 1);
-  m.normalize().multiplyScalar(speed * dt);
+  m.normalize().multiplyScalar((held.has("Alt") ? FLY_SLOW : FLY_SPEED) * dt);
   camera.position.add(m);
-  controls.target.add(m);
+  aimFree();
   view.focus = null;
   return true;
 }
@@ -501,8 +528,28 @@ function addFortify(geo, q, g, color, opacity) {
 // fitFortify sizes each reinforcement to the wall panel (or hatch) of the level it sits on: the replay gives only
 // its anchor, and panels differ (1.6 to 2.4 m wide, 3 m tall). Without a level, the replay's own shape is kept.
 // hatch panels: shape "hatch" since r6-maps format 5; in older levels, a breakable floor at most 2.4 m across
-const isHatch = (pn) => pn.shape === "hatch" || (pn.shape === "floor" && Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) <= 2.4);
-const isSlab = (pn) => pn.shape === "floor" || pn.shape === "hatch";
+const isHatch = (pn) => !pn.raised && (pn.shape === "hatch" || (pn.shape === "floor" && Math.max(pn.max[0] - pn.min[0], pn.max[1] - pn.min[1]) <= 2.4));
+const isSlab = (pn) => !pn.raised && (pn.shape === "floor" || pn.shape === "hatch");
+
+// markRaised flags the "hatch" panels that are not in a floor: breakable table tops, counters and ledges
+// (Kafe: 1.64 m tops 0.8 m over the floor). A hatch lies flush with the floor around it, so a ray down just
+// outside at least two of its edges meets the floor near its top; the others are left alone (not drawn as
+// hatch faces, not opened as hatches, not slabs).
+function markRaised(panels, grid0) {
+  const down = new THREE.Vector3(0, 0, -1);
+  for (const pn of panels) {
+    if (pn.shape !== "hatch" && pn.shape !== "floor") continue;
+    const top = pn.max[2], cx = (pn.min[0] + pn.max[0]) / 2, cy = (pn.min[1] + pn.max[1]) / 2;
+    const out = [[pn.min[0] - 0.3, cy], [pn.max[0] + 0.3, cy], [cx, pn.min[1] - 0.3], [cx, pn.max[1] + 0.3]];
+    let flush = 0;
+    for (const [x, y] of out) {
+      const o = new THREE.Vector3(x, y, top + 0.5);
+      const d = walkGrid(o, down, 1.5, grid0, 1e6);
+      if (d !== null && Math.abs(o.z - d - top) <= 0.15) flush++;
+    }
+    pn.raised = flush < 2;
+  }
+}
 
 function fitFortify() {
   for (const f of view.fortify) {
@@ -539,7 +586,8 @@ function frameRound() {
   const r = Math.max(20, Math.hypot(size.x, size.y) * 0.75);
   controls.target.copy(c);
   camera.position.set(c.x - r * 0.35, c.y - r * 0.75, c.z + r * 0.8);
-  controls.update();
+  if (view.camera === "orbit") lookAlong(c.clone().sub(camera.position));
+  else controls.update();
   view.framed = true;
 }
 
@@ -829,9 +877,9 @@ function focusStep(dt) {
   const F = view.focus;
   if (!F) return false;
   const k = 1 - Math.exp(-dt * 8);
-  controls.target.lerp(F.target, k);
   camera.position.lerp(F.pos, k);
-  if (controls.target.distanceToSquared(F.target) < 1e-4) view.focus = null;
+  lookAlong(F.target.clone().sub(camera.position));
+  if (camera.position.distanceToSquared(F.pos) < 1e-4) view.focus = null;
   return true;
 }
 
@@ -901,12 +949,27 @@ const ray = new THREE.Raycaster();
 let downAt = null;
 canvas.addEventListener("pointerdown", (e) => { downAt = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY }; });
 canvas.addEventListener("pointermove", (e) => {
+  if (downAt && e.buttons && view.camera === "orbit") { // look around, as in the game
+    look.yaw -= (e.clientX - downAt.lx) * 0.004;
+    look.pitch = THREE.MathUtils.clamp(look.pitch - (e.clientY - downAt.ly) * 0.004, -1.55, 1.55);
+    downAt.lx = e.clientX; downAt.ly = e.clientY;
+    view.focus = null;
+    aimFree();
+    return;
+  }
   if (!downAt || !e.buttons || view.camera !== "follow") return;
   view.chase.yaw -= (e.clientX - downAt.lx) * 0.006;
   view.chase.pitch = THREE.MathUtils.clamp(view.chase.pitch + (e.clientY - downAt.ly) * 0.005, -1.2, 1.2);
   downAt.lx = e.clientX; downAt.ly = e.clientY;
 });
 canvas.addEventListener("wheel", (e) => {
+  if (view.camera === "orbit") { // the camera down and up, as in the game
+    e.preventDefault();
+    camera.position.z -= Math.sign(e.deltaY) * (held.has("Alt") ? 0.1 : 0.4);
+    view.focus = null;
+    aimFree();
+    return;
+  }
   if (view.camera !== "follow") return;
   e.preventDefault();
   view.chase.dist = THREE.MathUtils.clamp(view.chase.dist * Math.exp(e.deltaY * 0.0012), 1.2, 40);
@@ -937,8 +1000,8 @@ canvas.addEventListener("dblclick", (e) => {
   }
   if (dist === null) { frameRound(); render(); return; }
   const target = ray.ray.origin.clone().addScaledVector(ray.ray.direction, dist);
-  const offset = camera.position.clone().sub(controls.target);
-  offset.setLength(Math.min(offset.length(), 18)); // come closer when far out
+  const offset = camera.position.clone().sub(target);
+  offset.setLength(Math.min(offset.length(), 4)); // stop a few metres short, still looking at it
   view.focus = { target, pos: target.clone().add(offset) };
 });
 
@@ -1028,6 +1091,8 @@ function parseModel(buf, name) {
       view.panels = (ex.r6maps && ex.r6maps.panels) || [];
       view.objects = new Set((ex.r6maps && ex.r6maps.objects) || []);
       view.inputs = (ex.r6maps && ex.r6maps.inputs) || {};
+      root.updateMatrixWorld(true);
+      markRaised(view.panels, buildGrid(root));
       const slabs = view.panels.filter(isSlab).slice(0, 128);
       slabs.forEach((pn, i) => { cutUniforms.uSlabs.value[2 * i].set(...pn.min, 0); cutUniforms.uSlabs.value[2 * i + 1].set(...pn.max, 0); });
       cutUniforms.uSlabCount.value = slabs.length;
@@ -1096,7 +1161,7 @@ function partOf(o) {
   if (/breakablefloor/.test(n)) return levelHasHatches ? "floor" : "hatch";
   if (/breakablewindow/.test(n)) return "window";
   if (/breakableobject/.test(n)) return "object";
-  if (/^plateboards/.test(n)) return "boards"; // a plate with joists on it, lifted over them (level format 8)
+  if (/^plateboards/.test(n)) return "boards"; // the boards r6-maps lays over a floor's joists (level format 8 lifted the whole plate; 9 lays boards only over the joists)
   if (/^plate/.test(n)) return "plate";
   if (/^ground/.test(n)) return "ground";
   if (/hatch/.test(n)) return "hatch";
@@ -1661,9 +1726,9 @@ function rayLevel(o, d, far, cache) {
   return dist;
 }
 
-function walkGrid(o, d, far) {
-  const { parts, start, counts, refs, key } = grid;
-  const cut = levelClip() + 0.05;
+function walkGrid(o, d, far, g = grid, clip = levelClip()) {
+  const { parts, start, counts, refs, key } = g;
+  const cut = clip + 0.05;
   let ix = Math.floor(o.x / CELL), iy = Math.floor(o.y / CELL), iz = Math.floor(o.z / CELL);
   const step = [Math.sign(d.x), Math.sign(d.y), Math.sign(d.z)];
   const next = (p, i, s, dd) => (dd === 0 ? Infinity : (((i + (s > 0 ? 1 : 0)) * CELL) - p) / dd);
