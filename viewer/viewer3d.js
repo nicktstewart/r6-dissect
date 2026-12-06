@@ -1361,7 +1361,7 @@ void applyCuts() {
       vec4 m = cutAt(int(t4.x + 0.5) + bit / 96);
       int w = (bit % 96) / 24;
       float f = w == 0 ? m.x : w == 1 ? m.y : w == 2 ? m.z : m.w;
-      if (((int(f + 0.5) >> (bit % 24)) & 1) == 1) discard;
+      if (((int(f) >> (bit % 24)) & 1) == 1) discard; // f holds an integer below 2^24 exactly: adding 0.5 to 2^24 - 1 rounds up
       continue;
     }
     if (abs(dot(d, t3.xyz)) > t2.w) continue;
@@ -1719,7 +1719,7 @@ const cutReach = (c) => c.kind === 2 || c.kind === 5 ? Math.hypot(c.r, c.depth, 
 // through the wall opens it (cuts that open one face only stop short of the middle plane). What still stands holds only through necks at least
 // ISLAND_NECK wide back to the panel's edges (the floor, the ceiling and the frame at the sides): narrower necks
 // break, like the strips narrower than a chunk that bridges() opens. What no longer holds falls when the cut that
-// freed it opens, drawn as a mask of the cells that fell (kind 5) through the wall.
+// freed it opens, drawn as a mask (kind 5) through the wall of the cells that fell and of those the cuts opened.
 const ISLAND_CELL = 0.02, ISLAND_NECK = 0.15;
 let damagedWalls = []; // the soft walls a cut went through, for structure on them (mode 5): {min, max}
 function dropIslands(cuts) {
@@ -1782,20 +1782,31 @@ function dropIslands(cuts) {
         for (let dj = -e; dj <= e && !ok; dj++) for (let di = -e; di <= e && !ok; di++) if (inside(i + di, j + dj) && held[(j + dj) * nx + i + di]) ok = true;
         keep[j * nx + i] = ok ? 1 : 0;
       }
-      const bits = new Uint8Array(nx * nz);
-      let any = false;
-      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (closed(i, j) && !keep[j * nx + i]) { bits[j * nx + i] = 1; any = true; }
-      if (!any) continue;
-      for (let q = 0; q < bits.length; q++) if (bits[q]) fallen[q] = 1;
+      // the mask: what falls now, and every cell a cut through the wall opened now. Masking the open cells too clears
+      // the slivers the chunks of a hole's edge leave against the 2 cm squares of what fell (specks inside holes)
+      const now = (q) => (openT[q] === T) || (openT[q] > T && !fallen[q] && !keep[q]);
+      let i0 = nx, i1 = -1, j0 = nz, j1 = -1;
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        if (!now(j * nx + i)) continue;
+        i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
+      }
+      if (i1 < 0) continue;
+      const mx = i1 - i0 + 1, mz = j1 - j0 + 1, bits = new Uint8Array(mx * mz);
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const q = j * nx + i;
+        if (!now(q)) continue;
+        bits[(j - j0) * mx + i - i0] = 1;
+        if (openT[q] > T) fallen[q] = 1;
+      }
       const axis = (q) => ({ x: q === 0 ? 1 : 0, y: q === 1 ? 1 : 0, z: q === 2 ? 1 : 0 }), p = [0, 0, 0];
-      p[a] = lo[0] + (nx * g) / 2; p[2] = lo[1] + (nz * g) / 2; p[k] = mid;
+      p[a] = lo[0] + ((i0 + i1 + 1) * g) / 2; p[2] = lo[1] + ((j0 + j1 + 1) * g) / 2; p[k] = mid;
       const packed = [];
       for (let w = 0; w < bits.length; w += 96) {
         const t = [0, 0, 0, 0];
-        for (let b = 0; b < 96 && w + b < bits.length; b++) if (bits[w + b]) t[(b / 24) | 0] += 2 ** (b % 24);
+        for (let c = 0; c < 96 && w + c < bits.length; c++) if (bits[w + c]) t[(c / 24) | 0] += 2 ** (c % 24);
         packed.push(t);
       }
-      added.push({ t: T, o: { x: p[0], y: p[1], z: p[2] }, u: axis(a), v: axis(2), n: axis(k), r: (nx * g) / 2, depth: (nz * g) / 2,
+      added.push({ t: T, o: { x: p[0], y: p[1], z: p[2] }, u: axis(a), v: axis(2), n: axis(k), r: (mx * g) / 2, depth: (mz * g) / 2,
         kind: 5, half: half + 0.06, cell: g, flags: CUT_STUDS, bits, discs: packed });
     }
   }
