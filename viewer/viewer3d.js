@@ -1199,6 +1199,7 @@ void applyCuts() {
     if (uCutMode == 1 && (flags & 2) == 0) continue;
     if (uCutMode == 2 && (flags & 1) == 0) continue;
     if (uCutMode == 3 && (flags & 4) == 0) continue;
+    if ((uCutMode == 0 || uCutMode == 3) && (flags & 8) != 0) continue;
     vec4 t1 = cutAt(b + 1);
     if (kind == 1) { if (dot(d, d) < t1.w * t1.w) discard; continue; }
     vec4 t2 = cutAt(b + 2);
@@ -1236,7 +1237,7 @@ const HARD = new Set(["Hard Breach Charge", "Exothermic Charge", "X-KAIROS", "S.
 // a blast's sphere where no opening was recorded (a floor, a grenade in the open): radius in metres
 const BLAST_RADIUS = { "Impact Grenade": 0.75, "KS79 Lifeline": 0.75, "Nitro Cell": 0.9, "Frag Grenade": 0.4, "Breach Charge": 0.9,
   "Hard Breach Charge": 0.9, "Exothermic Charge": 1.0, "Breaching Hammer": 0.6, "Claymore": 0.45, "Cluster Charge": 0.5, "Breaching Round": 0.7 };
-const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4;
+const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4, CUT_FRAME = 8; // CUT_FRAME: a cut on a panel's frame, not its faces
 
 // opening: a wall opening from the parser's class: [bottom, top] above the floor, and width
 function openingOf(cls, h, width) {
@@ -1274,6 +1275,19 @@ function recordCuts(cuts, r, low) {
     return best;
   };
   const isObject = (id) => view.objects.has(String(id));
+  // the wall panel a box cut overlaps most
+  const wallUnder = (o, axes, hs) => {
+    const ext = [0, 1, 2].map((k) => axes.reduce((acc, a, i) => acc + Math.abs([a.x, a.y, a.z][k]) * hs[i], 0));
+    const oc = [o.x, o.y, o.z];
+    let best = null, bestV = 0;
+    for (const pn of view.panels) {
+      if (pn.shape !== "wall") continue;
+      let v = 1;
+      for (let k = 0; k < 3 && v > 0; k++) v *= Math.max(0, Math.min(pn.max[k], oc[k] + ext[k]) - Math.max(pn.min[k], oc[k] - ext[k]));
+      if (v > bestV) { bestV = v; best = pn; }
+    }
+    return best;
+  };
   const basis = (d) => {
     const n = Math.hypot(d.x, d.y, d.z) > 0.5 ? d : Z;
     const a = Math.abs(n.z) < 0.9 ? Z : X;
@@ -1297,6 +1311,16 @@ function recordCuts(cuts, r, low) {
     return pn.max[0] - pn.min[0] < pn.max[1] - pn.min[1] ? X : Y;
   };
   const reinforced = []; // where the game cut reinforcements
+  // The game cuts a soft wall's plaster faces as objects of their own (the far face at half scale), and the panel
+  // itself for its frame: a shotgun pellet's 0.4 m cut on the panel breaks studs only. On panels whose faces take
+  // cuts, the panel's own cuts open only the frame. A face's cut still opens both faces: in game a shotgun's hole
+  // goes through as wide as the near face's.
+  const layered = new Set();
+  for (const c of r.cuts) {
+    if (c.on !== "map" || byId.has(String(c.object)) || isObject(c.object)) continue;
+    const pn = panelOf(c.object, c.position);
+    if (pn && pn.shape === "wall") layered.add(pn); // a hatch's or floor's own cuts are its boards
+  }
   for (const c of r.cuts) {
     const onReinforcement = /reinforc/i.test(c.on || "");
     if ((c.on !== "map" && !onReinforcement) || isObject(c.object)) continue;
@@ -1313,7 +1337,8 @@ function recordCuts(cuts, r, low) {
     const slab = pn ? isSlab(pn) : Math.abs(c.direction.z) > 0.8;
     if (slab && c.position.z <= low) continue; // the ground outside: nothing to break
     const s = c.scale || 1;
-    const flags = onReinforcement ? CUT_HARD : (strength >= 1000 ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0);
+    const frame = !!pn && layered.has(pn) && byId.has(String(c.object)); // on a layered panel's frame
+    const flags = onReinforcement ? CUT_HARD : (strength >= 1000 ? CUT_STUDS : 0) | (slab ? CUT_SLAB : 0) | (frame ? CUT_FRAME : 0);
     const t = c.time.time;
     // chunk size: two grids only, so that holes overlapping on a wall take the same cells and leave no slivers:
     // 4 cm chunks for bullet and pellet holes, 20 cm chunks for blasts (an impact grenade's 0.7 m hole in about 40)
@@ -1330,7 +1355,28 @@ function recordCuts(cuts, r, low) {
       const [ax, ay, az] = m ? [0, 3, 6].map((i) => ({ x: m[i], y: m[i + 1], z: m[i + 2] })) : [X, Y, Z];
       const o = { x: c.position.x, y: c.position.y, z: c.position.z };
       for (const [k, a] of [[0, ax], [1, ay], [2, az]]) { o.x += off[k] * s * a.x; o.y += off[k] * s * a.y; o.z += off[k] * s * a.z; }
-      cuts.push({ t, o, u: ax, v: ay, n: az, r: h[0] * s, depth: h[1] * s, kind: 2, half: h[2] * s, flags, discs: [] });
+      const hs = h.map((v) => v * s);
+      // a strip of the wall narrower than the input's largest chunk (Exothermic: 0.4 m) falls too: in game Thermite
+      // opened a 2.3 by 3 m reinforced panel to its edges where its box left 17 cm at the side and 41 cm at the top
+      const wall = wallUnder(o, [ax, ay, az], hs);
+      const minPiece = inp.pieces ? inp.pieces[1] + 0.02 : 0;
+      if (wall && minPiece > 0) {
+        const pc = [0, 1, 2].map((k) => (wall.min[k] + wall.max[k]) / 2), ph = [0, 1, 2].map((k) => (wall.max[k] - wall.min[k]) / 2);
+        const thin = [0, 1, 2].reduce((m, k) => (ph[k] < ph[m] ? k : m), 0);
+        [ax, ay, az].forEach((a, i) => {
+          const av = [a.x, a.y, a.z];
+          if (Math.abs(av[thin]) > 0.5) return; // through the wall
+          const pcA = av.reduce((acc, v, k) => acc + v * pc[k], 0), pr = av.reduce((acc, v, k) => acc + Math.abs(v) * ph[k], 0);
+          const oc = a.x * o.x + a.y * o.y + a.z * o.z;
+          let lo = oc - hs[i], hi = oc + hs[i];
+          if (lo > pcA - pr && lo - (pcA - pr) < minPiece) lo = pcA - pr - 0.02;
+          if (hi < pcA + pr && pcA + pr - hi < minPiece) hi = pcA + pr + 0.02;
+          const shift = (lo + hi) / 2 - oc;
+          o.x += a.x * shift; o.y += a.y * shift; o.z += a.z * shift;
+          hs[i] = (hi - lo) / 2;
+        });
+      }
+      cuts.push({ t, o, u: ax, v: ay, n: az, r: hs[0], depth: hs[1], kind: 2, half: hs[2], flags, discs: [] });
     } else if (inp.radius > 0) {
       // a ball, broken into chunks on the plane of the wall or floor it is on
       const { n, u, v } = plane;
