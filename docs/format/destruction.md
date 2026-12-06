@@ -298,6 +298,13 @@ Y11S4:
 | shotgun pellets | fragments within 20 cm, strength 1850 |
 | a 0.4 m sphere seen only on soft walls | strength 50000 |
 | Exothermic (Thermite) | a box 2.2 m wide, 3.2 m tall and 2.44 m deep, 0.5 m below the charge and 1.08 m into the wall; strength 10000000 |
+| Hard Breach Charge | an ellipsoid 1 m wide and tall, 0.25 m into the wall; strength 2500000 |
+| S.E.L.M.A. (Ace) | an ellipsoid 1.6 m wide and 0.54 m tall; strength 5000000 |
+| BU-GI (Ram) | an ellipsoid 1.5 m across its path and 0.6 m along it, every 0.4 m of the path; strength 1000000 |
+
+An input with half sizes is a box when its radius is its largest half size (Exothermic: 1.22) and an ellipsoid when
+its radius is the distance to the box's corner (Hard Breach: 0.8382 for half sizes 0.5, 0.5, 0.45). On Kafe the
+game opened round holes for the ellipsoids and a square one for Thermite.
 
 On a Consulate round, Thermite's cut on the reinforcement and the cuts on the wall behind it share one position
 and, once turned into the world frame, one rotation.

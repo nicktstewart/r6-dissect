@@ -1158,7 +1158,7 @@ float cutHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545
 // a hole broken into chunks, as the game breaks walls: the wall's plane is split into cells around jittered seeds,
 // on one grid per cell size anchored in the world, so holes that overlap take the same cells and merge cleanly. A
 // cell falls out when its seed lies inside the hole's radius, which varies from cell to cell: ragged straight edges.
-bool chunked(vec2 p, vec2 o, float r, float s) {
+bool chunked(vec2 p, vec2 o, vec2 r, float s) {
   vec2 c = (p + o) / s, ic = floor(c), bq = vec2(0.0), bc = vec2(0.0);
   float best = 1e9;
   for (int a = -1; a <= 1; a++) for (int e = -1; e <= 1; e++) {
@@ -1167,7 +1167,7 @@ bool chunked(vec2 p, vec2 o, float r, float s) {
     float dd = dot(q - c, q - c);
     if (dd < best) { best = dd; bq = q; bc = cc; }
   }
-  return length(bq * s - o) < r * (0.72 + 0.4 * cutHash(bc + s * 5.3 + 7.1));
+  return length((bq * s - o) / r) < 0.72 + 0.4 * cutHash(bc + s * 5.3 + 7.1);
 }
 void applyCuts() {
   if (uCutMode == 3) {
@@ -1206,8 +1206,8 @@ void applyCuts() {
     if (kind == 4) { // chunks: on the cut's plane (u, v), within its depth; a ball's section shrinks with depth
       float z = dot(d, t3.xyz);
       if (abs(z) > t2.w) continue;
-      float r = t1.w;
-      if (t4.z > 0.5) { float rr = r * r - z * z; if (rr <= 0.0) continue; r = sqrt(rr); }
+      vec2 r = vec2(t1.w, t4.y > 0.0 ? t4.y : t1.w); // an ellipse when it has a second radius (along v)
+      if (t4.z > 0.5) { float rr = 1.0 - z * z / (t1.w * t1.w); if (rr <= 0.0) continue; r *= sqrt(rr); }
       if (chunked(vec2(dot(d, t1.xyz), dot(d, t2.xyz)), vec2(dot(t0.xyz, t1.xyz), dot(t0.xyz, t2.xyz)), r, t4.x)) discard;
       continue;
     }
@@ -1237,7 +1237,8 @@ const HARD = new Set(["Hard Breach Charge", "Exothermic Charge", "X-KAIROS", "S.
 // a blast's sphere where no opening was recorded (a floor, a grenade in the open): radius in metres
 const BLAST_RADIUS = { "Impact Grenade": 0.75, "KS79 Lifeline": 0.75, "Nitro Cell": 0.9, "Frag Grenade": 0.4, "Breach Charge": 0.9,
   "Hard Breach Charge": 0.9, "Exothermic Charge": 1.0, "Breaching Hammer": 0.6, "Claymore": 0.45, "Cluster Charge": 0.5, "Breaching Round": 0.7 };
-const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4, CUT_FRAME = 8; // CUT_FRAME: a cut on a panel's frame, not its faces
+const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4, CUT_FRAME = 8;
+const CHUNK_EDGE = 0.2; // how far the game's chunks break past an ellipsoid input's edge // CUT_FRAME: a cut on a panel's frame, not its faces
 
 // opening: a wall opening from the parser's class: [bottom, top] above the floor, and width
 function openingOf(cls, h, width) {
@@ -1261,6 +1262,49 @@ function openingOf(cls, h, width) {
 // - an object the replay marks collapsed opens whole: the panel it is, or the panel it lies in.
 // Cuts of hard breaches (strength 1000000 and more) open reinforcements; a hard breach the replay has no cut for
 // still opens by the rules.
+// Plaster left between two shots' holes on a face, or between a hole and the panel's edge, falls when it is
+// narrower than the input's largest chunk (pellets: 0.25 m), as a strip beside a charge's box does. On Kafe three
+// shotgun shots 15 to 25 cm apart made one 1.8 m hole in game. Each such strip is cut as an ellipse of chunks
+// across the gap, 0.8 times as tall as the two holes' overlap, so that it stays inside their round edges.
+function bridges(cuts, shots) {
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  // an ellipse of chunks on the face, centred at (cu, cv) with radii ru, rv along the face's axes
+  const strip = (sh, t, cu, cv, ru, rv) => {
+    const { u, v, n } = sh;
+    const o = { x: u.x * cu + v.x * cv + n.x * sh.d, y: u.y * cu + v.y * cv + n.y * sh.d, z: u.z * cu + v.z * cv + n.z * sh.d };
+    cuts.push({ t, o, u, v, n, r: ru, r2: rv, depth: sh.depth, kind: 4, flags: sh.flags & ~CUT_STUDS, cell: 0.04, discs: [] });
+  };
+  const put = (sh, t, k, ck, ro, rk, rw) => (k === 0 ? strip(sh, t, ck, ro, rk, rw) : strip(sh, t, ro, ck, rw, rk));
+  for (let i = 0; i < shots.length; i++) {
+    const a = shots[i];
+    // to the panel's edges, along the face's two axes: centred on the edge, so the strip is cut to its end
+    const ends = [a.u, a.v].map((ax) => {
+      const w = [ax.x, ax.y, ax.z], lo = [0, 1, 2].reduce((acc, k) => acc + Math.min(w[k] * a.pn.min[k], w[k] * a.pn.max[k]), 0);
+      return [lo, lo + [0, 1, 2].reduce((acc, k) => acc + Math.abs(w[k]) * (a.pn.max[k] - a.pn.min[k]), 0)];
+    });
+    for (let k = 0; k < 2; k++) {
+      const o = 1 - k, mid = (a.lo[o] + a.hi[o]) / 2, rw = (a.hi[o] - a.lo[o]) * 0.4;
+      const [pmin, pmax] = ends[k], reach = (a.hi[k] - a.lo[k]) * 0.3;
+      if (a.lo[k] > pmin && a.lo[k] - pmin < a.piece) put(a, a.t, k, pmin, mid, a.lo[k] - pmin + reach, rw);
+      if (a.hi[k] < pmax && pmax - a.hi[k] < a.piece) put(a, a.t, k, pmax, mid, pmax - a.hi[k] + reach, rw);
+    }
+    // to the other shots on the same face
+    for (let j = 0; j < i; j++) {
+      const b = shots[j];
+      if (Math.abs(dot(a.n, b.n)) < 0.99 || Math.abs(a.d - b.d) > 0.05) continue;
+      const piece = Math.max(a.piece, b.piece), t = Math.max(a.t, b.t), sh = a.t >= b.t ? a : b;
+      for (let k = 0; k < 2; k++) {
+        const [p, q] = a.lo[k] > b.hi[k] ? [b, a] : [a, b]; // p before q along this axis
+        const gap = q.lo[k] - p.hi[k], o = 1 - k;
+        const wlo = Math.max(p.lo[o], q.lo[o]), whi = Math.min(p.hi[o], q.hi[o]);
+        if (gap <= 0 || gap >= piece || whi <= wlo) continue;
+        const from = (p.lo[k] + p.hi[k]) / 2, to = (q.lo[k] + q.hi[k]) / 2; // between the two holes' middles
+        put(sh, t, k, (from + to) / 2, (wlo + whi) / 2, (to - from) / 2, (whi - wlo) * 0.4);
+      }
+    }
+  }
+}
+
 function recordCuts(cuts, r, low) {
   const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1 };
   const byId = new Map(view.panels.map((pn) => [String(pn.entity), pn]));
@@ -1311,6 +1355,8 @@ function recordCuts(cuts, r, low) {
     return pn.max[0] - pn.min[0] < pn.max[1] - pn.min[1] ? X : Y;
   };
   const reinforced = []; // where the game cut reinforcements
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const shots = new Map(); // each shot's hole on each face: its extent on the face's plane, for bridges()
   // The game cuts a soft wall's plaster faces as objects of their own (the far face at half scale), and the panel
   // itself for its frame: a shotgun pellet's 0.4 m cut on the panel breaks studs only. On panels whose faces take
   // cuts, the panel's own cuts open only the frame. A face's cut still opens both faces: in game a shotgun's hole
@@ -1348,6 +1394,13 @@ function recordCuts(cuts, r, low) {
       const { n, u, v } = plane;
       const R = Math.max(inp.fragments * s, inp.radius);
       cuts.push({ t, o: c.position, u, v, n, r: R, depth: slab ? 0.6 : 0.32, kind: 4, flags, cell: cellOf(R), discs: [] });
+      if (pn && inp.pieces && !frame && strength >= 1000) { // shotguns: rifle sprays leave plaster between holes
+        const key = `${c.source} ${c.time.tick} ${c.object}`, pu = dot(c.position, u), pv = dot(c.position, v);
+        let sh = shots.get(key);
+        if (!sh) shots.set(key, (sh = { t, flags, u, v, n, pn, d: dot(c.position, n), depth: slab ? 0.6 : 0.32, piece: inp.pieces[1], lo: [pu, pv], hi: [pu, pv] }));
+        sh.lo = [Math.min(sh.lo[0], pu - R), Math.min(sh.lo[1], pv - R)];
+        sh.hi = [Math.max(sh.hi[0], pu + R), Math.max(sh.hi[1], pv + R)];
+      }
     } else if (inp.box) {
       // a box of the input's half sizes on the cut's axes (the rows of its rotation), moved by the input's offset:
       // Exothermic's box (2.2 by 3.2 m) sits 0.5 m below the charge and goes 1.08 m into the wall
@@ -1356,6 +1409,16 @@ function recordCuts(cuts, r, low) {
       const o = { x: c.position.x, y: c.position.y, z: c.position.z };
       for (const [k, a] of [[0, ax], [1, ay], [2, az]]) { o.x += off[k] * s * a.x; o.y += off[k] * s * a.y; o.z += off[k] * s * a.z; }
       const hs = h.map((v) => v * s);
+      if (inp.radius >= Math.hypot(...h) - 0.01) {
+        // an ellipsoid: its radius is the distance to the box's corner where a box input's is its largest half size
+        // (Hard Breach, S.E.L.M.A., Ram's BU-GI). The game breaks its edge into chunks that reach past the
+        // ellipsoid: a Hard Breach's 1 m ellipse made a 1.4 m hole on Kafe, a S.E.L.M.A.'s 1.6 by 0.54 m one about
+        // 2 by 1 m. Drawn as its extents on the wall's or floor's plane, grown by the game's smallest chunk (0.2 m).
+        const { n, u, v } = pn || slab ? plane : basis(az); // on a reinforcement: the charge's z, out of the wall
+        const ext = (d) => Math.hypot(...[ax, ay, az].map((a, i) => hs[i] * (a.x * d.x + a.y * d.y + a.z * d.z)));
+        cuts.push({ t, o, u, v, n, r: ext(u) + CHUNK_EDGE, r2: ext(v) + CHUNK_EDGE, depth: Math.max(ext(n), 0.32), kind: 4, flags, cell: 0.2, discs: [] });
+        continue;
+      }
       // a strip of the wall narrower than the input's largest chunk (Exothermic: 0.4 m) falls too: in game Thermite
       // opened a 2.3 by 3 m reinforced panel to its edges where its box left 17 cm at the side and 41 cm at the top
       const wall = wallUnder(o, [ax, ay, az], hs);
@@ -1384,6 +1447,7 @@ function recordCuts(cuts, r, low) {
       cuts.push({ t, o: c.position, u, v, n, r: R, depth: R, kind: 4, ball: true, flags, cell: cellOf(R), discs: [] });
     }
   }
+  bridges(cuts, [...shots.values()]);
   for (const ob of r.cutObjects || []) {
     if (!ob.collapsed || ob.on !== "map" || isObject(ob.object)) continue;
     const pn = panelOf(ob.object, ob.position);
@@ -1474,7 +1538,7 @@ function buildCuts() {
   const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);
   // how far each cut reaches from its origin, and the squares that covers
   for (const c of list) c.reach = c.kind === 2 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : c.kind === 3 ? Math.hypot(c.r, c.b, c.depth)
-    : c.kind === 4 ? Math.hypot(c.r * 1.15, c.depth) : Math.hypot(c.r, c.depth);
+    : c.kind === 4 ? Math.hypot(Math.max(c.r, c.r2 || 0) * 1.15, c.depth) : Math.hypot(c.r, c.depth);
   let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
   for (const c of list) { lo = [Math.min(lo[0], c.o.x - c.reach), Math.min(lo[1], c.o.y - c.reach)]; hi = [Math.max(hi[0], c.o.x + c.reach), Math.max(hi[1], c.o.y + c.reach)]; }
   const dim = list.length ? [0, 1].map((k) => Math.min(256, Math.max(1, Math.ceil((hi[k] - lo[k]) / GRID_CELL)))) : [1, 1];
@@ -1495,7 +1559,7 @@ function buildCuts() {
     data.set([c.u.x, c.u.y, c.u.z, c.r], b + 4);
     data.set([c.v.x, c.v.y, c.v.z, c.depth], b + 8);
     data.set([c.n.x, c.n.y, c.n.z, c.kind + 16 * (c.flags || 0)], b + 12);
-    data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : c.kind === 4 ? [c.cell, 0, c.ball ? 1 : 0, c.reach]
+    data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : c.kind === 4 ? [c.cell, c.r2 || 0, c.ball ? 1 : 0, c.reach]
       : [disc, c.discs.length, c.half || 0, c.reach], b + 16);
     for (const d of c.discs) { data.set([d[0], d[1], d[2], 0], disc * 4); disc++; }
   });
