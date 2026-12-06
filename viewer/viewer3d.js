@@ -1232,6 +1232,7 @@ function levelMaterial(part) {
   if (part === "soft" || part === "hatch" || part === "floor") cutMaterial(m, 2); // studs and joists: only what breaks them
   if (part === "railing") cutMaterial(m, 0); // banisters break under every cut, bullets included
   if (part === "plate") cutMaterial(m, 3); // the boards of floors over joists
+  if (part === "structure") cutMaterial(m, 5); // panelling and skirting on a soft wall: only inside damaged soft walls
   if (part === "boards") cutMaterial(m, 4); // the same, drawn wherever they are: r6-maps found the joists under them
   return m;
 }
@@ -1269,20 +1270,27 @@ function cutMaterial(mat, mode) {
 uniform vec2 uGridOrigin; uniform vec2 uGridDim; uniform int uGridStart; uniform vec4 uSlabs[256]; uniform int uSlabCount;
 varying vec3 vCutWorld;
 vec4 cutAt(int i) { return texelFetch(uCuts, ivec2(i % ${CUT_W}, i / ${CUT_W}), 0); }
-float cutHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// an integer hash of a cell, the same in cutHash (JavaScript) to the bit
+float cutHash(vec2 c, uint k) {
+  uint h = uint(int(c.x)) * 0x8da6b343u ^ uint(int(c.y)) * 0xd8163841u ^ k * 0xcb1ab31fu;
+  h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15; h *= 0x846ca68bu; h ^= h >> 16;
+  return float(h >> 8) / 16777216.0;
+}
 // a hole broken into chunks, as the game breaks walls: the wall's plane is split into cells around jittered seeds,
 // on one grid per cell size anchored in the world, so holes that overlap take the same cells and merge cleanly. A
 // cell falls out when its seed lies inside the hole's radius, which varies from cell to cell: ragged straight edges.
+// chunkedJS is the same in JavaScript.
 bool chunked(vec2 p, vec2 o, vec2 r, float s) {
   vec2 c = (p + o) / s, ic = floor(c), bq = vec2(0.0), bc = vec2(0.0);
+  uint k = uint(s * 100.0 + 0.5) * 4u;
   float best = 1e9;
   for (int a = -1; a <= 1; a++) for (int e = -1; e <= 1; e++) {
     vec2 cc = ic + vec2(float(a), float(e));
-    vec2 q = cc + 0.15 + 0.7 * vec2(cutHash(cc + s * 13.7), cutHash(cc + s * 13.7 + 19.3));
+    vec2 q = cc + 0.15 + 0.7 * vec2(cutHash(cc, k + 1u), cutHash(cc, k + 2u));
     float dd = dot(q - c, q - c);
     if (dd < best) { best = dd; bq = q; bc = cc; }
   }
-  return length((bq * s - o) / r) < 0.72 + 0.4 * cutHash(bc + s * 5.3 + 7.1);
+  return length((bq * s - o) / r) < 0.72 + 0.4 * cutHash(bc, k + 3u);
 }
 void applyCuts() {
   if (uCutMode == 3) {
@@ -1306,6 +1314,16 @@ void applyCuts() {
   if (g.x < 0.0 || g.y < 0.0 || g.x >= uGridDim.x || g.y >= uGridDim.y) return;
   vec4 cell = cutAt(uGridStart + int(g.y * uGridDim.x + g.x));
   int c0 = int(cell.x + 0.5), cn = int(cell.y + 0.5);
+  if (uCutMode == 5) { // structure: only what lies on a damaged soft wall (its box, and 12 cm off each face)
+    bool on = false;
+    int w0 = int(cell.z + 0.5), wn = int(cell.w + 0.5);
+    for (int k = 0; k < 64; k++) {
+      if (k >= wn) break;
+      vec4 a = cutAt(w0 + 2 * k), b = cutAt(w0 + 2 * k + 1);
+      if (all(greaterThanEqual(vCutWorld, a.xyz)) && all(lessThanEqual(vCutWorld, b.xyz))) { on = true; break; }
+    }
+    if (!on) return;
+  }
   for (int k = 0; k < 1024; k++) {
     if (k >= cn) break;
     int b = int(cutAt(c0 + k).x + 0.5) * 5;
@@ -1317,10 +1335,12 @@ void applyCuts() {
     vec4 t3 = cutAt(b + 3);
     int kf = int(t3.w + 0.5), kind = kf % 16, flags = kf / 16;
     // what a cut opens: wall and floor faces take every cut; studs and joists (mode 2) only breaking ones; a
-    // reinforcement (mode 1) only hard breaches; floor boards over joists (mode 3) only cuts on a floor
+    // reinforcement (mode 1) only hard breaches; floor boards over joists (mode 3) only cuts on a floor; structure on a
+    // damaged soft wall (mode 5) the wall's own cuts
     if (uCutMode == 1 && (flags & 2) == 0) continue;
     if (uCutMode == 2 && (flags & 1) == 0) continue;
-    if (uCutMode >= 3 && (flags & 4) == 0) continue;
+    if ((uCutMode == 3 || uCutMode == 4) && (flags & 4) == 0) continue;
+    if (uCutMode == 5 && (flags & 6) != 0) continue; // structure: not floors' or reinforcements' cuts
     if ((uCutMode == 0 || uCutMode >= 3) && (flags & 8) != 0) continue;
     vec4 t1 = cutAt(b + 1);
     if (kind == 1) { if (dot(d, d) < t1.w * t1.w) discard; continue; }
@@ -1334,6 +1354,16 @@ void applyCuts() {
       continue;
     }
     if (kind == 2) { if (abs(dot(d, t1.xyz)) < t1.w && abs(dot(d, t2.xyz)) < t2.w && abs(dot(d, t3.xyz)) < t4.z) discard; continue; } // a box on (u, v, n)
+    if (kind == 5) { // a mask: cells of t4.y metres over the box (u, v, n), one bit each, 24 to a float
+      vec2 xy = vec2(dot(d, t1.xyz) + t1.w, dot(d, t2.xyz) + t2.w);
+      if (abs(dot(d, t3.xyz)) >= t4.z || xy.x < 0.0 || xy.y < 0.0 || xy.x >= 2.0 * t1.w || xy.y >= 2.0 * t2.w) continue;
+      int nx = int(2.0 * t1.w / t4.y + 0.5), bit = int(xy.y / t4.y) * nx + int(xy.x / t4.y);
+      vec4 m = cutAt(int(t4.x + 0.5) + bit / 96);
+      int w = (bit % 96) / 24;
+      float f = w == 0 ? m.x : w == 1 ? m.y : w == 2 ? m.z : m.w;
+      if (((int(f + 0.5) >> (bit % 24)) & 1) == 1) discard;
+      continue;
+    }
     if (abs(dot(d, t3.xyz)) > t2.w) continue;
     float x = dot(d, t1.xyz), y = dot(d, t2.xyz);
     if (kind == 3) { if (pow(abs(x) / t1.w, t4.y) + pow(abs(y) / t4.x, t4.y) < 1.0) discard; continue; } // an opening
@@ -1360,6 +1390,7 @@ const HARD = new Set(["Hard Breach Charge", "Exothermic Charge", "X-KAIROS", "S.
 const BLAST_RADIUS = { "Impact Grenade": 0.75, "KS79 Lifeline": 0.75, "Nitro Cell": 0.9, "Frag Grenade": 0.4, "Breach Charge": 0.9,
   "Hard Breach Charge": 0.9, "Exothermic Charge": 1.0, "Breaching Hammer": 0.6, "Claymore": 0.45, "Cluster Charge": 0.5, "Breaching Round": 0.7 };
 const CUT_STUDS = 1, CUT_HARD = 2, CUT_SLAB = 4, CUT_FRAME = 8;
+const HARD_BREACH_DROP = 0.45;
 const CHUNK_EDGE = 0.2; // how far the game's chunks break past an ellipsoid input's edge // CUT_FRAME: a cut on a panel's frame, not its faces
 
 // opening: a wall opening from the parser's class: [bottom, top] above the floor, and width
@@ -1571,6 +1602,11 @@ function recordCuts(cuts, r, low) {
       const o = { x: c.position.x, y: c.position.y, z: c.position.z };
       for (const [k, a] of [[0, ax], [1, ay], [2, az]]) { o.x += off[k] * s * a.x; o.y += off[k] * s * a.y; o.z += off[k] * s * a.z; }
       const hs = h.map((v) => v * s);
+      // a Hard Breach Charge on a wall opens lower than its inputs (an ellipsoid and six thin rods around the
+      // charge): on Kafe one at 1.34 m left a hole from about 0.15 to 1.7 m in the reinforced kitchen wall (round 2,
+      // seen in the game's replay viewer), centred 0.45 m below it
+      if (!slab && (S.blasts || []).some((b) => b.gadget === "Hard Breach Charge" && Math.abs(b.t - t) < 0.5 &&
+        Math.hypot(b.pos.x - c.position.x, b.pos.y - c.position.y, b.pos.z - c.position.z) < 0.5)) o.z -= HARD_BREACH_DROP;
       if (inp.radius >= Math.hypot(...h) - 0.01) {
         // an ellipsoid: its radius is the distance to the box's corner where a box input's is its largest half size
         // (Hard Breach, S.E.L.M.A., Ram's BU-GI). The game breaks its edge into chunks that reach past the
@@ -1590,7 +1626,7 @@ function recordCuts(cuts, r, low) {
         const thin = [0, 1, 2].reduce((m, k) => (ph[k] < ph[m] ? k : m), 0);
         [ax, ay, az].forEach((a, i) => {
           const av = [a.x, a.y, a.z];
-          if (Math.abs(av[thin]) > 0.5) return; // through the wall
+          if (Math.abs(av[thin]) > 0.5 || 2 * hs[i] < minPiece) return; // through the wall, or a box thinner than a chunk
           const pcA = av.reduce((acc, v, k) => acc + v * pc[k], 0), pr = av.reduce((acc, v, k) => acc + Math.abs(v) * ph[k], 0);
           const oc = a.x * o.x + a.y * o.y + a.z * o.z;
           let lo = oc - hs[i], hi = oc + hs[i];
@@ -1629,6 +1665,141 @@ function recordCuts(cuts, r, low) {
     cuts.push({ t: hl.opened.time, o: { x: hl.origin.x, y: hl.origin.y, z: hl.origin.z - h + (op[0] + op[1]) / 2 }, u, v: Z, n: hl.normal,
       r: op[2] / 2, depth: 0.4, kind: 3, b: (op[1] - op[0]) / 2, p: round, flags: CUT_HARD | CUT_STUDS, discs: [] });
   }
+}
+
+// cutHash and chunkedJS: the shader's cutHash and chunked(), to the bit
+function cutHash(x, y, k) {
+  let h = (Math.imul(x, 0x8da6b343) ^ Math.imul(y, 0xd8163841) ^ Math.imul(k, 0xcb1ab31f)) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0; h = Math.imul(h, 0x7feb352d) >>> 0; h = (h ^ (h >>> 15)) >>> 0; h = Math.imul(h, 0x846ca68b) >>> 0; h = (h ^ (h >>> 16)) >>> 0;
+  return (h >>> 8) / 16777216;
+}
+function chunkedJS(px, py, ox, oy, rx, ry, s) {
+  const cx = (px + ox) / s, cy = (py + oy) / s, ix = Math.floor(cx), iy = Math.floor(cy), k = Math.round(s * 100) * 4;
+  let best = Infinity, bx = 0, by = 0, qx = 0, qy = 0;
+  for (let a = -1; a <= 1; a++) for (let e = -1; e <= 1; e++) {
+    const x = ix + a, y = iy + e;
+    const sx = x + 0.15 + 0.7 * cutHash(x, y, k + 1), sy = y + 0.15 + 0.7 * cutHash(x, y, k + 2);
+    const dd = (sx - cx) ** 2 + (sy - cy) ** 2;
+    if (dd < best) { best = dd; bx = x; by = y; qx = sx; qy = sy; }
+  }
+  return Math.hypot((qx * s - ox) / rx, (qy * s - oy) / ry) < 0.72 + 0.4 * cutHash(bx, by, k + 3);
+}
+
+// opensAt says whether cut c, once open, removes the point p, as the shader does.
+function opensAt(c, p) {
+  const d = { x: p.x - c.o.x, y: p.y - c.o.y, z: p.z - c.o.z };
+  const dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  if (dot(d, d) > c.reach * c.reach) return false;
+  if (c.kind === 1) return dot(d, d) < c.r * c.r;
+  if (c.kind === 2) return Math.abs(dot(d, c.u)) < c.r && Math.abs(dot(d, c.v)) < c.depth && Math.abs(dot(d, c.n)) < c.half;
+  const z = dot(d, c.n), x = dot(d, c.u), y = dot(d, c.v);
+  if (c.kind !== 5 && Math.abs(z) > c.depth) return false;
+  if (c.kind === 4) {
+    let ru = c.r, rv = c.r2 || c.r;
+    if (c.ball) { const rr = 1 - (z * z) / (c.r * c.r); if (rr <= 0) return false; ru *= Math.sqrt(rr); rv *= Math.sqrt(rr); }
+    if (x * x / (ru * ru) + y * y / (rv * rv) > 1.12 * 1.12 * 1.0001) return false;
+    return chunkedJS(x, y, dot(c.o, c.u), dot(c.o, c.v), ru, rv, c.cell);
+  }
+  if (c.kind === 5) {
+    const gx = x + c.r, gy = y + c.depth;
+    if (Math.abs(z) >= c.half || gx < 0 || gy < 0 || gx >= 2 * c.r || gy >= 2 * c.depth) return false;
+    const nx = Math.round((2 * c.r) / c.cell), bit = Math.floor(gy / c.cell) * nx + Math.floor(gx / c.cell);
+    return c.bits[bit] === 1;
+  }
+  if (c.kind === 3) return (Math.abs(x) / c.r) ** c.p + (Math.abs(y) / c.b) ** c.p < 1;
+  if (x * x + y * y > c.r * c.r) return false;
+  return c.discs.some((q) => (x - q[0]) ** 2 + (y - q[1]) ** 2 < q[2] * q[2]);
+}
+
+const cutReach = (c) => c.kind === 2 || c.kind === 5 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : c.kind === 3 ? Math.hypot(c.r, c.b, c.depth)
+  : c.kind === 4 ? Math.hypot(Math.max(c.r, c.r2 || 0) * 1.15, c.depth) : Math.hypot(c.r, c.depth);
+
+// Pieces of a soft wall left with nothing holding them fall: in game no plaster hangs in the air between shotgun
+// holes. Each damaged wall panel is laid out in 2 cm cells on its middle plane; a cell is open once a cut that goes
+// through the wall opens it (cuts that open one face only stop short of the middle plane). What still stands holds only through necks at least
+// ISLAND_NECK wide back to the panel's edges (the floor, the ceiling and the frame at the sides): narrower necks
+// break, like the strips narrower than a chunk that bridges() opens. What no longer holds falls when the cut that
+// freed it opens, drawn as a mask of the cells that fell (kind 5) through the wall.
+const ISLAND_CELL = 0.02, ISLAND_NECK = 0.15;
+let damagedWalls = []; // the soft walls a cut went through, for structure on them (mode 5): {min, max}
+function dropIslands(cuts) {
+  damagedWalls = [];
+  const strong = cuts.filter((c) => !(c.flags & CUT_FRAME) && !(c.flags & CUT_SLAB) && !(c.flags & CUT_HARD && !(c.flags & CUT_STUDS)));
+  if (!strong.length) return;
+  for (const c of strong) c.reach = cutReach(c);
+  const g = ISLAND_CELL, e = Math.max(1, Math.round((ISLAND_NECK / g - 1) / 2)); // erosion radius, in cells
+  const added = [];
+  for (const pn of view.panels) {
+    if (pn.shape !== "wall") continue;
+    const k = pn.max[0] - pn.min[0] < pn.max[1] - pn.min[1] ? 0 : 1, a = 1 - k; // k: through the wall, a: along it
+    const lo = [pn.min[a], pn.min[2]], hi = [pn.max[a], pn.max[2]];
+    const mid = (pn.min[k] + pn.max[k]) / 2, half = (pn.max[k] - pn.min[k]) / 2;
+    if (hi[0] - lo[0] < 0.3 || hi[1] - lo[1] < 0.5 || half > 0.3) continue;
+    const near = strong.filter((c) => {
+      const o = [c.o.x, c.o.y, c.o.z];
+      return [0, 1, 2].every((q) => o[q] > pn.min[q] - c.reach && o[q] < pn.max[q] + c.reach);
+    });
+    if (!near.length) continue;
+    const nx = Math.ceil((hi[0] - lo[0]) / g), nz = Math.ceil((hi[1] - lo[1]) / g);
+    const at = (i, j) => { const p = [0, 0, 0]; p[a] = lo[0] + (i + 0.5) * g; p[2] = lo[1] + (j + 0.5) * g; p[k] = mid; return { x: p[0], y: p[1], z: p[2] }; };
+    const openT = new Float64Array(nx * nz).fill(Infinity); // when each cell opens (Infinity: never)
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const p = at(i, j);
+      for (const c of near) if (c.t < openT[j * nx + i] && opensAt(c, p)) openT[j * nx + i] = c.t;
+    }
+    const times = [...new Set([...openT].filter(Number.isFinite))].sort((x, y) => x - y);
+    if (!times.length) continue;
+    // panelling and skirting stand up to 12 cm off the wall's faces
+    damagedWalls.push({ min: pn.min.map((v, q) => v - (q === k ? 0.12 : 0.005)), max: pn.max.map((v, q) => v + (q === k ? 0.12 : 0.005)) });
+    const fallen = new Uint8Array(nx * nz);
+    const inside = (i, j) => i >= 0 && j >= 0 && i < nx && j < nz;
+    const edge = (i, j) => i < e || j < e || i >= nx - e || j >= nz - e;
+    for (const T of times) {
+      const closed = (i, j) => inside(i, j) && openT[j * nx + i] > T && !fallen[j * nx + i];
+      // solid: closed, with every cell within e closed too (cells past the panel's edges hold)
+      const solid = new Uint8Array(nx * nz);
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        if (!closed(i, j)) continue;
+        let ok = true;
+        for (let dj = -e; dj <= e && ok; dj++) for (let di = -e; di <= e && ok; di++) if (inside(i + di, j + dj) && !closed(i + di, j + dj)) ok = false;
+        solid[j * nx + i] = ok ? 1 : 0;
+      }
+      // held: solid cells joined to the panel's edges, then every closed cell within e of them
+      const held = new Uint8Array(nx * nz), stack = [];
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (edge(i, j) && solid[j * nx + i]) { held[j * nx + i] = 1; stack.push(j * nx + i); }
+      while (stack.length) {
+        const q = stack.pop(), i = q % nx, j = (q - i) / nx;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const ii = i + di, jj = j + dj, w = jj * nx + ii;
+          if (!inside(ii, jj) || held[w] || !solid[w]) continue;
+          held[w] = 1; stack.push(w);
+        }
+      }
+      const keep = new Uint8Array(nx * nz); // a thin rim along the panel's edge holds on the edge itself
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+        if (!closed(i, j)) continue;
+        let ok = edge(i, j);
+        for (let dj = -e; dj <= e && !ok; dj++) for (let di = -e; di <= e && !ok; di++) if (inside(i + di, j + dj) && held[(j + dj) * nx + i + di]) ok = true;
+        keep[j * nx + i] = ok ? 1 : 0;
+      }
+      const bits = new Uint8Array(nx * nz);
+      let any = false;
+      for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) if (closed(i, j) && !keep[j * nx + i]) { bits[j * nx + i] = 1; any = true; }
+      if (!any) continue;
+      for (let q = 0; q < bits.length; q++) if (bits[q]) fallen[q] = 1;
+      const axis = (q) => ({ x: q === 0 ? 1 : 0, y: q === 1 ? 1 : 0, z: q === 2 ? 1 : 0 }), p = [0, 0, 0];
+      p[a] = lo[0] + (nx * g) / 2; p[2] = lo[1] + (nz * g) / 2; p[k] = mid;
+      const packed = [];
+      for (let w = 0; w < bits.length; w += 96) {
+        const t = [0, 0, 0, 0];
+        for (let b = 0; b < 96 && w + b < bits.length; b++) if (bits[w + b]) t[(b / 24) | 0] += 2 ** (b % 24);
+        packed.push(t);
+      }
+      added.push({ t: T, o: { x: p[0], y: p[1], z: p[2] }, u: axis(a), v: axis(2), n: axis(k), r: (nx * g) / 2, depth: (nz * g) / 2,
+        kind: 5, half: half + 0.06, cell: g, flags: CUT_STUDS, bits, discs: packed });
+    }
+  }
+  for (const c of added) cuts.push(c);
 }
 
 function buildCuts() {
@@ -1695,12 +1866,13 @@ function buildCuts() {
       }
     }
   }
+  damagedWalls = [];
+  if (view.model && r) dropIslands(cuts);
   cuts.sort((a, b) => a.t - b.t);
   const list = cuts.slice(0, 4096);
   const nDiscs = list.reduce((a, c) => a + c.discs.length, 0);
   // how far each cut reaches from its origin, and the squares that covers
-  for (const c of list) c.reach = c.kind === 2 ? Math.hypot(c.r, c.depth, c.half) : c.kind === 1 ? c.r : c.kind === 3 ? Math.hypot(c.r, c.b, c.depth)
-    : c.kind === 4 ? Math.hypot(Math.max(c.r, c.r2 || 0) * 1.15, c.depth) : Math.hypot(c.r, c.depth);
+  for (const c of list) c.reach = cutReach(c);
   let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
   for (const c of list) { lo = [Math.min(lo[0], c.o.x - c.reach), Math.min(lo[1], c.o.y - c.reach)]; hi = [Math.max(hi[0], c.o.x + c.reach), Math.max(hi[1], c.o.y + c.reach)]; }
   const dim = list.length ? [0, 1].map((k) => Math.min(256, Math.max(1, Math.ceil((hi[k] - lo[k]) / GRID_CELL)))) : [1, 1];
@@ -1710,8 +1882,15 @@ function buildCuts() {
     const z = [0, 1].map((k) => Math.min(dim[k] - 1, Math.floor(([c.o.x, c.o.y][k] + c.reach - lo[k]) / GRID_CELL)));
     for (let y = a[1]; y <= z[1]; y++) for (let x = a[0]; x <= z[0]; x++) cells[y * dim[0] + x].push(i); // in time order
   });
+  const wallCells = cells.map(() => []);
+  for (const w of damagedWalls) {
+    const a = [0, 1].map((k) => Math.max(0, Math.floor((w.min[k] - lo[k]) / GRID_CELL)));
+    const z = [0, 1].map((k) => Math.min(dim[k] - 1, Math.floor((w.max[k] - lo[k]) / GRID_CELL)));
+    for (let y = a[1]; y <= z[1]; y++) for (let x = a[0]; x <= z[0]; x++) wallCells[y * dim[0] + x].push(w);
+  }
   const gridStart = list.length * 5 + nDiscs, listStart = gridStart + cells.length;
-  const texels = listStart + cells.reduce((a, l) => a + l.length, 0);
+  const wallStart = listStart + cells.reduce((a, l) => a + l.length, 0);
+  const texels = wallStart + wallCells.reduce((a, l) => a + 2 * Math.min(l.length, 64), 0);
   const h = Math.max(1, Math.ceil(texels / CUT_W));
   const data = new Float32Array(CUT_W * h * 4);
   let disc = list.length * 5;
@@ -1722,13 +1901,15 @@ function buildCuts() {
     data.set([c.v.x, c.v.y, c.v.z, c.depth], b + 8);
     data.set([c.n.x, c.n.y, c.n.z, c.kind + 16 * (c.flags || 0)], b + 12);
     data.set(c.kind === 3 ? [c.b, c.p, 0, c.reach] : c.kind === 4 ? [c.cell, c.r2 || 0, c.ball ? 1 : 0, c.reach]
-      : [disc, c.discs.length, c.half || 0, c.reach], b + 16);
-    for (const d of c.discs) { data.set([d[0], d[1], d[2], 0], disc * 4); disc++; }
+      : [disc, c.kind === 5 ? c.cell : c.discs.length, c.half || 0, c.reach], b + 16);
+    for (const d of c.discs) { data.set([d[0], d[1], d[2], d[3] ?? 0], disc * 4); disc++; }
   });
-  let at = listStart;
+  let at = listStart, wat = wallStart;
   cells.forEach((l, j) => {
-    data.set([at, l.length, 0, 0], (gridStart + j) * 4);
+    const ws = wallCells[j].slice(0, 64);
+    data.set([at, l.length, wat, ws.length], (gridStart + j) * 4);
     for (const i of l) { data[at * 4] = i; at++; }
+    for (const w of ws) { data.set([...w.min, 0], wat * 4); data.set([...w.max, 0], (wat + 1) * 4); wat += 2; }
   });
   cutUniforms.uGridOrigin.value.set(list.length ? lo[0] : 0, list.length ? lo[1] : 0);
   cutUniforms.uGridDim.value.set(dim[0], dim[1]);
