@@ -63,6 +63,7 @@ Topics:
 | [Visual effects](format/effects.md) | FX channel: every effect with its class name, kind, end and player |
 | [Events channel](format/events-channel.md) | column layout, event classes |
 | [Destruction](format/destruction.md) | materials, damage records, blasts, hole reconstruction, studs, surfaces, charge openings |
+| [Duels](format/duels.md) | one player against one enemy: shots and hits between them, view at the start, who shot and hit first, result |
 | [Melee](format/melee.md) | animation graph, swings, hammer, targets |
 | [Operator bans](format/bans.md) | ban entries, banning team |
 | [Property channel](format/property-channel.md) | column layout, what is known |
