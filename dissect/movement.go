@@ -316,6 +316,7 @@ func (r *Reader) readMovement() {
 	r.readWeapons(clock, owners)
 	r.readCuts(clock)
 	r.readActions(tracks, actionReads, clock)
+	r.buildDuels(clock)
 }
 
 // lifeDeathSlack is how many ticks a death may come after its life's end (the slot cleared) and still
