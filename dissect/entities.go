@@ -59,15 +59,17 @@ type WorldEntity struct {
 	LastSeen     *EntityTime      `json:"lastSeen,omitempty"`
 	Removed      *EntityTime      `json:"removed,omitempty"`
 	Samples      []MovementSample `json:"samples,omitempty"` // only for entities that move
+	// Width is a doorway or window barricade's width, metres (barricadeWidths).
+	Width float32 `json:"width,omitempty"`
 	// Deduced (entity_ends.go): what ended it and who, the player who dropped it at their death, and the
 	// S.E.L.M.A. step it follows.
 	EndCause  string `json:"endCause,omitempty"`
 	EndedBy   string `json:"endedBy,omitempty"`
 	DroppedBy string `json:"droppedBy,omitempty"`
 	Follows   uint64 `json:"follows,omitempty"`
-	spawnTick    int
-	placer       string
-	placedAt     Vec3 // position when placed (Position ends as the last one)
+	spawnTick int
+	placer    string
+	placedAt  Vec3 // position when placed (Position ends as the last one)
 }
 
 type spawnRecord struct {
@@ -133,6 +135,9 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 			e.Tags = append(e.Tags, fmt.Sprintf("%08X", t))
 		}
 		e.Type, e.Operator = classify(s.kind, s.asset)
+		if e.Type == "barricade" {
+			e.Width = barricadeWidths[s.asset]
+		}
 		if s.pos.Z > hiddenZ && (s.pos.X != 0 || s.pos.Y != 0) {
 			p := s.pos
 			e.Position = &p
@@ -715,4 +720,13 @@ func gasPipeKiller(feed []MatchUpdate, tick int) string {
 		killer = u.Username
 	}
 	return killer
+}
+
+// barricadeWidths are the nominal widths of barricade assets: SorrowXXX/r6-rec-reverse (MIT,
+// format/catalogs.go BarricadeArchetypeWidths; the asset is the low 32 bits of its archetype UID).
+var barricadeWidths = map[uint32]float32{
+	0x8C09106C: 1.183, // single doorway
+	0x8C09106A: 1.412, // window
+	0x8C09106B: 2.183, // double doorway
+	0x8C091069: 2.603, // wide double doorway or window
 }
