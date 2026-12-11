@@ -59,6 +59,12 @@ type WorldEntity struct {
 	LastSeen     *EntityTime      `json:"lastSeen,omitempty"`
 	Removed      *EntityTime      `json:"removed,omitempty"`
 	Samples      []MovementSample `json:"samples,omitempty"` // only for entities that move
+	// Deduced (entity_ends.go): what ended it and who, the player who dropped it at their death, and the
+	// S.E.L.M.A. step it follows.
+	EndCause  string `json:"endCause,omitempty"`
+	EndedBy   string `json:"endedBy,omitempty"`
+	DroppedBy string `json:"droppedBy,omitempty"`
+	Follows   uint64 `json:"follows,omitempty"`
 	spawnTick    int
 	placer       string
 	placedAt     Vec3 // position when placed (Position ends as the last one)

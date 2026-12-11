@@ -317,6 +317,7 @@ func (r *Reader) readMovement() {
 	r.readCuts(clock)
 	r.readActions(tracks, actionReads, clock)
 	r.deduceHealthCauses()
+	r.deduceEntityEnds()
 	r.buildDuels(clock)
 }
 
