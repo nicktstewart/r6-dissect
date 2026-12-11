@@ -19,6 +19,15 @@ type VisualEffect struct {
 	Operator string `json:"operator,omitempty"` // the operator whose gadget the name belongs to
 	Player   string `json:"player,omitempty"`
 	Position *Vec3  `json:"position,omitempty"`
+	// Points are the points of a cloud (gas, fire, a swarm) as it spreads, each with the tick it first
+	// appeared (the 0x40 point lists; r6-rec-reverse effect_points).
+	Points []EffectPoint `json:"points,omitempty"`
+}
+
+// EffectPoint is one point of a cloud effect.
+type EffectPoint struct {
+	Tick     int  `json:"tick"`
+	Position Vec3 `json:"position"`
 }
 
 type fxName struct{ name, kind, operator string }
@@ -42,6 +51,7 @@ func (r *Reader) readEffects(bodies map[uint64]int) {
 		if p, ok := e.vecs[propPosition]; ok && isWorldCoordinate(p[0], p[1], p[2]) {
 			out.Position = &Vec3{p[0], p[1], p[2]}
 		}
+		out.Points = e.pointList
 		r.VisualEffects = append(r.VisualEffects, out)
 	}
 }

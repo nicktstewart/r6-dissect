@@ -29,10 +29,11 @@ type channelEvent struct {
 	entity     uint64
 	instigator uint64
 	flags      uint32
-	end        int      // tick of the 0x02 entry that ends the event (effects.go); 0 when not seen
-	extra      uint64   // the header's u32 at 20 (high) and u32 at 32 (low)
-	variants   [][]byte // 0x80 entries: tag then payload
-	points     int      // 0x40 point-list points
+	end        int           // tick of the 0x02 entry that ends the event (effects.go); 0 when not seen
+	extra      uint64        // the header's u32 at 20 (high) and u32 at 32 (low)
+	variants   [][]byte      // 0x80 entries: tag then payload
+	points     int           // 0x40 point-list points
+	pointList  []EffectPoint // the distinct 0x40 points with the tick each first appeared (effects.go)
 	ints       map[uint32]uint32
 	floats     map[uint32]float32
 	vecs       map[uint32][4]float32
@@ -152,11 +153,29 @@ func parseEventBlock(body []byte, tick int, byID map[uint32]*channelEvent) ([]*c
 			continue
 		}
 		if s.bit == 0x40 {
-			// [u32 seq][u32 property][u32 n][n × 4 f32]: kept for research (trace.go)
+			// [u32 seq][u32 property][u32 n][n × 4 f32]: a cloud's points (gas, fire, swarm); every
+			// update sends all of them again (r6-rec-reverse format/effects.go)
 			for i, o := 0, s.start; i < s.n; i++ {
 				e := get(binary.LittleEndian.Uint32(body[o:]))
 				n := int(binary.LittleEndian.Uint32(body[o+8:]))
 				e.points += n
+				for k := 0; k < n; k++ {
+					q := o + 12 + 16*k
+					p := Vec3{float32At(body, q), float32At(body, q+4), float32At(body, q+8)}
+					if !isWorldCoordinate(p.X, p.Y, p.Z) {
+						continue
+					}
+					seen := false
+					for _, x := range e.pointList {
+						if x.Position == p {
+							seen = true
+							break
+						}
+					}
+					if !seen && len(e.pointList) < 512 {
+						e.pointList = append(e.pointList, EffectPoint{Tick: tick, Position: p})
+					}
+				}
 				o += 12 + 16*n
 			}
 			continue
@@ -228,9 +247,9 @@ type DestructionHit struct {
 	// Target names what was hit when it is not a wall or floor (destruction.go: character, shield, …).
 	Target string `json:"target,omitempty"`
 	// Surface: wall, floor (the top of a slab) or ceiling (its underside), from the normal (surface.go).
-	Surface   string `json:"surface,omitempty"`
-	SurfaceBy string `json:"surfaceBy,omitempty"`
-	Source *HitSource `json:"source,omitempty"`
+	Surface   string     `json:"surface,omitempty"`
+	SurfaceBy string     `json:"surfaceBy,omitempty"`
+	Source    *HitSource `json:"source,omitempty"`
 
 	instigator uint64 // the header's instigator: the character hit (target character)
 }
