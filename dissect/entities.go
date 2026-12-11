@@ -59,6 +59,9 @@ type WorldEntity struct {
 	LastSeen     *EntityTime      `json:"lastSeen,omitempty"`
 	Removed      *EntityTime      `json:"removed,omitempty"`
 	Samples      []MovementSample `json:"samples,omitempty"` // only for entities that move
+	// Owners are the later updates that name another player than the placer, in order: a drone Mozzie
+	// captured, a weapon or gadget picked up (r6-rec-reverse owners.csv).
+	Owners []OwnerChange `json:"owners,omitempty"`
 	// Width is a doorway or window barricade's width, metres (barricadeWidths).
 	Width float32 `json:"width,omitempty"`
 	// Deduced (entity_ends.go): what ended it and who, the player who dropped it at their death, and the
@@ -70,6 +73,12 @@ type WorldEntity struct {
 	spawnTick int
 	placer    string
 	placedAt  Vec3 // position when placed (Position ends as the last one)
+}
+
+// OwnerChange is a player an entity's update names, from that update on.
+type OwnerChange struct {
+	EntityTime
+	Player string `json:"player"`
 }
 
 type spawnRecord struct {
@@ -161,8 +170,15 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 		if e == nil {
 			continue
 		}
-		if e.placer == "" {
-			e.placer = findPlayerID(r.b, i+4, i+int(binary.LittleEndian.Uint32(r.b[i-4:])), playerIDs)
+		if id := findPlayerID(r.b, i+4, i+int(binary.LittleEndian.Uint32(r.b[i-4:])), playerIDs); id != "" {
+			if e.placer == "" {
+				e.placer = id
+			}
+			if n := len(e.Owners); (n == 0 && id != e.placer) || (n > 0 && e.Owners[n-1].Player != id) {
+				if tick := tickAt(i); tick >= 0 {
+					e.Owners = append(e.Owners, OwnerChange{EntityTime: timeOf(tick), Player: id})
+				}
+			}
 		}
 		flags := binary.LittleEndian.Uint16(r.b[i+4:])
 		if flags&movementFlagPosition != movementFlagPosition {
