@@ -182,6 +182,10 @@ type HealthEvent struct {
 	HitSide   string `json:"hitSide,omitempty"`
 	HitZone   int    `json:"hitZone,omitempty"`
 	HitRegion string `json:"hitRegion,omitempty"`
+	// Cause and By: what the change came from and the player behind it, deduced from shots, blasts,
+	// effects and gadgets nearby (causes.go; docs/format/health.md#causes).
+	Cause string `json:"cause,omitempty"`
+	By    string `json:"by,omitempty"`
 }
 
 // HealthDown is a down (DBNO): the player's state entering downed.

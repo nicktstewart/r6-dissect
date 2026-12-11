@@ -121,8 +121,12 @@ names the weapon's attachments and cosmetics by slot hash (H-114, names probable
 | `33E7DDEF` | `attachmentSkin` |
 | `40FCADEE` | `charm` |
 
-The values are item ids of the game. They are consistent (one id per attachment model across players) but no names
-for them are known, so the JSON gives the ids.
+The values are item ids of the game, consistent across players (one id per attachment model). `attachmentNames`
+gives the game's name of the sight, barrel, grip, underbarrel and magazine ids (`HOLOGRAPHIC_GenTypeA`,
+`FLASH HIDER_3PRONGHK`, `none` for an empty slot) from `uidToName.txt` of
+[ArtemisDevGroup/Chisel](https://github.com/ArtemisDevGroup/Chisel) (MIT, 2024; `dissect/attachments_generated.go`,
+see `THIRD_PARTY_NOTICES.md`), when the id is in the list and its slot agrees. It names 80 % of the ids in 20 Y11S4
+and 30 pro rounds (sights 60–70 %: newer sights are not in the 2024 list).
 
 ## Player table: class, fire mode, speed, last hit
 

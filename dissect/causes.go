@@ -1,0 +1,355 @@
+package dissect
+
+import (
+	"math"
+	"os"
+	"sort"
+	"strings"
+)
+
+// Health causes: who or what each change of health came from (docs/format/health.md#causes). The replay
+// names the attacker of the lethal hit only; these rules deduce the rest from shots, blasts, effects and
+// gadgets nearby. The rules and most thresholds follow SorrowXXX/r6-rec-reverse (MIT,
+// cmd/recexport/deduced.go: damageCauses, healCauses), rebuilt on this parser's records: each damage
+// event already has its damage class from the victim's animation table (hitDamage), so gun damage is
+// matched to shots and explosive damage to blasts, effects and gadgets.
+//
+// HealthEvent.Cause is one of: bullet, a blast's gadget (Frag Grenade, Nitro Cell, …), gas, fire,
+// barbed_wire, gu, trax, surya_gate, evil_eye, shock_drone, razorbloom, phone, overheal, oryx_dash,
+// explosive (explosive damage with no source found); for gains revive, finka, kona, doc. HealthEvent.By
+// is the player it came from, when known.
+
+var gunDamage = map[string]bool{"AR": true, "SMG": true, "LMG": true, "DMR": true, "pistol": true, "shotgun": true, "machine pistol": true}
+
+// causeArea is a gadget or effect that hurts players near it while it is in the world.
+type causeArea struct {
+	cause   string
+	radius  float32
+	amounts []int // the damage it deals per step; empty: any
+}
+
+var causeAreas = map[string]causeArea{
+	"Barbed Wire":              {"barbed_wire", 2, []int{5}},
+	"Gu Mine":                  {"gu", 1, []int{3}},
+	"Trax Stinger spike":       {"trax", 2, []int{15}},
+	"Surya Gate":               {"surya_gate", 1.5, []int{30}},
+	"Black Eye":                {"evil_eye", 6, []int{5}},
+	"Remote Gas Grenade cloud": {"gas", 4, []int{15}},
+	"Volcán fire":              {"fire", 5, []int{12, 14}},
+	"Shumikha fire":            {"fire", 5, []int{12, 14}},
+	"Capitao effect":           {"fire", 5, []int{12, 14}},
+}
+
+func (r *Reader) deduceHealthCauses() {
+	if len(r.Health) == 0 {
+		return
+	}
+	tps := r.tickRate()
+	ticks := func(s float64) int { return int(math.Round(s * tps)) }
+	team := map[string]int{}
+	operator := map[string]string{}
+	for _, p := range r.Header.Players {
+		team[p.Username], operator[p.Username] = p.TeamIndex, p.Operator.String()
+	}
+	moves := duelMoves{}
+	for _, m := range r.Movement {
+		moves[m.Username] = append(moves[m.Username], m.Samples...)
+	}
+	for name := range moves {
+		s := moves[name]
+		sort.SliceStable(s, func(a, b int) bool { return s[a].Tick < s[b].Tick })
+	}
+	shots := make([]Shot, 0, len(r.Shots))
+	for _, s := range r.Shots {
+		if s.Origin != nil && s.Direction != nil {
+			shots = append(shots, s)
+		}
+	}
+	sort.SliceStable(shots, func(a, b int) bool { return shots[a].Tick < shots[b].Tick })
+	// where an entity is at a tick, and whether it is in the world then
+	entityAt := func(e *WorldEntity, tick int) (Vec3, bool) {
+		if e.Placed == nil || e.Position == nil || e.Placed.Tick > tick {
+			return Vec3{}, false
+		}
+		if e.Removed != nil && e.Removed.Tick < tick {
+			return Vec3{}, false
+		}
+		if len(e.Samples) > 0 {
+			k := sort.Search(len(e.Samples), func(i int) bool { return e.Samples[i].Tick > tick }) - 1
+			if k >= 0 {
+				s := e.Samples[k]
+				return Vec3{s.X, s.Y, s.Z}, true
+			}
+		}
+		if e.placedAt != (Vec3{}) {
+			return e.placedAt, true
+		}
+		return *e.Position, true
+	}
+	ownerOf := func(e *WorldEntity) string {
+		if e.Owner != "" {
+			return e.Owner
+		}
+		return e.OwnerGuess
+	}
+	nearestTeammate := func(p string, tick int, within float32) string {
+		me, ok := moves.at(p, tick)
+		if !ok {
+			return ""
+		}
+		best, bestD := "", within
+		for q, t := range team {
+			if q == p || t != team[p] {
+				continue
+			}
+			s, ok := moves.at(q, tick)
+			if !ok || tick-s.Tick > ticks(1) {
+				continue
+			}
+			if d := length(sub(Vec3{s.X, s.Y, s.Z}, Vec3{me.X, me.Y, me.Z})); d < bestD {
+				best, bestD = q, d
+			}
+		}
+		return best
+	}
+	teamHas := func(p, op string) string {
+		for q, t := range team {
+			if t == team[p] && operator[q] == op {
+				return q
+			}
+		}
+		return ""
+	}
+	contains := func(xs []int, v int) bool {
+		if len(xs) == 0 {
+			return true
+		}
+		for _, x := range xs {
+			if x == v {
+				return true
+			}
+		}
+		return false
+	}
+
+	for hi := range r.Health {
+		h := &r.Health[hi]
+		v := h.Username
+		for ei := range h.Events {
+			e := &h.Events[ei]
+			at, ok := moves.at(v, e.Tick)
+			if !ok {
+				at, ok = moves.at(v, e.Tick+ticks(0.5))
+			}
+			pos := Vec3{at.X, at.Y, at.Z}
+			switch e.Type {
+			case "damage":
+				r.damageCause(e, v, at, ok, pos, team, operator, shots, ticks, tps, entityAt, ownerOf, contains)
+			case "revive":
+				if by := nearestTeammate(v, e.Tick, 2); by != "" {
+					e.Cause, e.By = "revive", by
+				} else if f := teamHas(v, "Finka"); f != "" {
+					e.Cause, e.By = "revive", f // Finka can revive from afar
+				} else {
+					e.Cause = "revive"
+				}
+			case "boost":
+				if f := teamHas(v, "Finka"); f != "" {
+					e.Cause, e.By = "finka", f
+				} else if d := teamHas(v, "Doc"); d != "" {
+					e.Cause, e.By = "doc", d
+				}
+			case "heal":
+				for k := range r.Entities {
+					x := &r.Entities[k]
+					if x.Type != "Kóna Station" || !ok {
+						continue
+					}
+					if p, in := entityAt(x, e.Tick); in && length(sub(p, pos)) < 2.5 {
+						e.Cause, e.By = "kona", ownerOf(x)
+					}
+				}
+				if e.Cause == "" {
+					if d := teamHas(v, "Doc"); d != "" {
+						e.Cause, e.By = "doc", d
+					} else if t := teamHas(v, "Thunderbird"); t != "" {
+						e.Cause, e.By = "kona", t
+					} else if f := teamHas(v, "Finka"); f != "" {
+						e.Cause, e.By = "finka", f
+					}
+				}
+			}
+		}
+	}
+}
+
+func (r *Reader) damageCause(e *HealthEvent, v string, at MovementSample, ok bool, pos Vec3, team map[string]int,
+	operator map[string]string, shots []Shot, ticks func(float64) int, tps float64,
+	entityAt func(*WorldEntity, int) (Vec3, bool), ownerOf func(*WorldEntity) string, contains func([]int, int) bool) {
+	source := e.Source
+	if os.Getenv("R6_CAUSE_CHECK") == "1" {
+		e.Source = "" // deduce lethal hits too, to compare By with the kill feed (research)
+		defer func() { e.Source = source }()
+	}
+	if e.Lethal && e.Source != "" {
+		e.By = e.Source
+	}
+	gun := gunDamage[e.HitDamage]
+	explosive := e.HitDamage == "explosive"
+	// bullets: the shot whose line passes the victim just before the damage, an enemy first
+	if (gun || e.HitDamage == "") && ok {
+		lo := sort.Search(len(shots), func(i int) bool { return shots[i].Tick >= e.Tick-ticks(duelHitLag) })
+		best, bestScore, bestFriend := "", float32(math.Inf(1)), true
+		for k := lo; k < len(shots) && shots[k].Tick <= e.Tick+ticks(duelHitLead); k++ {
+			s := shots[k]
+			if s.Username == v {
+				continue
+			}
+			miss, along, hit := duelPass(*s.Origin, *s.Direction, at)
+			if !hit || along > duelRange || miss > duelMiss+duelMissGrow*along {
+				continue
+			}
+			friend := team[s.Username] == team[v]
+			score := miss + float32(math.Abs(float64(e.Tick-s.Tick)))/float32(tps)
+			if friend && !bestFriend {
+				continue
+			}
+			if !friend && bestFriend || score < bestScore {
+				best, bestScore, bestFriend = s.Username, score, friend
+			}
+		}
+		if best != "" {
+			e.Cause = "bullet"
+			if e.By == "" {
+				e.By = best
+			}
+			return
+		}
+		if gun {
+			e.Cause = "bullet"
+			return
+		}
+	}
+	if !ok {
+		if explosive {
+			e.Cause = "explosive"
+		}
+		return
+	}
+	// overheal decays 1 a second
+	if e.Amount == 1 && !e.Lethal && e.Before > 0 && r.healthMax(v, e.Tick) > 0 && e.Before > r.healthMax(v, e.Tick) {
+		e.Cause = "overheal"
+		return
+	}
+	// blasts: 0.3 s before to 0.05 s after, within 6 m
+	bestD := float32(6)
+	for _, b := range r.Blasts {
+		if dt := e.Tick - b.Tick; dt < -ticks(0.05) || dt > ticks(0.3) {
+			continue
+		}
+		if b.Gadget == "Stun Grenade" || b.Gadget == "Candela" || b.Gadget == "Smoke Grenade" {
+			continue // they deal no damage
+		}
+		if d := length(sub(b.Position, pos)); d < bestD {
+			bestD = d
+			e.Cause, e.By = b.Gadget, b.Player
+		}
+	}
+	if e.Cause != "" {
+		if e.Lethal && e.Source != "" {
+			e.By = e.Source
+		}
+		return
+	}
+	// gadgets and clouds in the world around the victim, of the other side
+	bestD = float32(math.Inf(1))
+	for k := range r.Entities {
+		x := &r.Entities[k]
+		area, known := causeAreas[x.Type]
+		if !known || !contains(area.amounts, e.Amount) && !e.Lethal {
+			continue
+		}
+		owner := ownerOf(x)
+		if owner != "" && team[owner] == team[v] && owner != v {
+			continue
+		}
+		p, in := entityAt(x, e.Tick)
+		if !in {
+			continue
+		}
+		if d := length(sub(p, pos)); d < area.radius && d < bestD {
+			bestD, e.Cause = d, area.cause
+			if !(e.Lethal && e.Source != "") {
+				e.By = owner
+			}
+		}
+	}
+	if e.Cause != "" {
+		return
+	}
+	// a gadget that went away just before: Razorbloom (6 m, 0–0.5 s), Dokkaebi's phone (40, 2 m)
+	for k := range r.Entities {
+		x := &r.Entities[k]
+		if x.Removed == nil || x.Position == nil {
+			continue
+		}
+		dt := e.Tick - x.Removed.Tick
+		d := length(sub(*x.Position, pos))
+		switch {
+		case x.Type == "Razorbloom Shell" && dt >= 0 && dt <= ticks(0.5) && d < 6 && team[ownerOf(x)] != team[v]:
+			e.Cause = "razorbloom"
+		case x.Operator == "Dokkaebi" && e.Amount == 40 && dt >= -ticks(0.7) && dt <= ticks(0.1) && d < 2:
+			e.Cause = "phone"
+		default:
+			continue
+		}
+		if !(e.Lethal && e.Source != "") {
+			e.By = ownerOf(x)
+		}
+		return
+	}
+	// effects of a damaging kind nearby (an explosion with no blast record)
+	for _, fx := range r.VisualEffects {
+		if fx.Position == nil || fx.Kind != "explosion" {
+			continue
+		}
+		if dt := e.Tick - fx.Tick; dt < -ticks(0.05) || dt > ticks(0.3) {
+			continue
+		}
+		if length(sub(*fx.Position, pos)) < 6 {
+			e.Cause = fx.Name
+			if strings.EqualFold(fx.Name, "fire") {
+				e.Cause = "fire"
+			}
+			if e.By == "" {
+				e.By = fx.Player
+			}
+			return
+		}
+	}
+	if e.Amount == 5 && operator[v] == "Oryx" {
+		e.Cause, e.By = "oryx_dash", v
+		return
+	}
+	if explosive {
+		e.Cause = "explosive"
+	}
+}
+
+// healthMax is a player's maximum health at a tick (0 when unknown).
+func (r *Reader) healthMax(player string, tick int) int {
+	for _, h := range r.Health {
+		if h.Username != player {
+			continue
+		}
+		m := h.Max
+		for _, s := range h.Timeline {
+			if s.Tick > tick {
+				break
+			}
+			m = s.Max
+		}
+		return m
+	}
+	return 0
+}

@@ -59,9 +59,26 @@ type WorldEntity struct {
 	LastSeen     *EntityTime      `json:"lastSeen,omitempty"`
 	Removed      *EntityTime      `json:"removed,omitempty"`
 	Samples      []MovementSample `json:"samples,omitempty"` // only for entities that move
-	spawnTick    int
-	placer       string
-	placedAt     Vec3 // position when placed (Position ends as the last one)
+	// Owners are the later updates that name another player than the placer, in order: a drone Mozzie
+	// captured, a weapon or gadget picked up (r6-rec-reverse owners.csv).
+	Owners []OwnerChange `json:"owners,omitempty"`
+	// Width is a doorway or window barricade's width, metres (barricadeWidths).
+	Width float32 `json:"width,omitempty"`
+	// Deduced (entity_ends.go): what ended it and who, the player who dropped it at their death, and the
+	// S.E.L.M.A. step it follows.
+	EndCause  string `json:"endCause,omitempty"`
+	EndedBy   string `json:"endedBy,omitempty"`
+	DroppedBy string `json:"droppedBy,omitempty"`
+	Follows   uint64 `json:"follows,omitempty"`
+	spawnTick int
+	placer    string
+	placedAt  Vec3 // position when placed (Position ends as the last one)
+}
+
+// OwnerChange is a player an entity's update names, from that update on.
+type OwnerChange struct {
+	EntityTime
+	Player string `json:"player"`
 }
 
 type spawnRecord struct {
@@ -127,6 +144,9 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 			e.Tags = append(e.Tags, fmt.Sprintf("%08X", t))
 		}
 		e.Type, e.Operator = classify(s.kind, s.asset)
+		if e.Type == "barricade" {
+			e.Width = barricadeWidths[s.asset]
+		}
 		if s.pos.Z > hiddenZ && (s.pos.X != 0 || s.pos.Y != 0) {
 			p := s.pos
 			e.Position = &p
@@ -150,8 +170,15 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 		if e == nil {
 			continue
 		}
-		if e.placer == "" {
-			e.placer = findPlayerID(r.b, i+4, i+int(binary.LittleEndian.Uint32(r.b[i-4:])), playerIDs)
+		if id := findPlayerID(r.b, i+4, i+int(binary.LittleEndian.Uint32(r.b[i-4:])), playerIDs); id != "" {
+			if e.placer == "" {
+				e.placer = id
+			}
+			if n := len(e.Owners); (n == 0 && id != e.placer) || (n > 0 && e.Owners[n-1].Player != id) {
+				if tick := tickAt(i); tick >= 0 {
+					e.Owners = append(e.Owners, OwnerChange{EntityTime: timeOf(tick), Player: id})
+				}
+			}
 		}
 		flags := binary.LittleEndian.Uint16(r.b[i+4:])
 		if flags&movementFlagPosition != movementFlagPosition {
@@ -709,4 +736,13 @@ func gasPipeKiller(feed []MatchUpdate, tick int) string {
 		killer = u.Username
 	}
 	return killer
+}
+
+// barricadeWidths are the nominal widths of barricade assets: SorrowXXX/r6-rec-reverse (MIT,
+// format/catalogs.go BarricadeArchetypeWidths; the asset is the low 32 bits of its archetype UID).
+var barricadeWidths = map[uint32]float32{
+	0x8C09106C: 1.183, // single doorway
+	0x8C09106A: 1.412, // window
+	0x8C09106B: 2.183, // double doorway
+	0x8C091069: 2.603, // wide double doorway or window
 }

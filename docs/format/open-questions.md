@@ -54,6 +54,8 @@ with the context.
 
 ## Health and damage
 
+- The deduced [causes](health.md#causes) are rules, not records; 7 % of non-lethal damage has no `by`.
+
 - The source of non-lethal hits: no property or event names the attacker ([Health](health.md#who-dealt-the-damage)).
 - ~~The downer of downs that end in a revive~~: the [timeline channel](timeline.md) names it.
 - Health reports a downed state for 2–9 ticks right before some deaths that the timeline records as plain kills;

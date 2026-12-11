@@ -331,3 +331,27 @@ Validated on three local rounds (Emerald Plains twice, Chalet; 413 deaths): the 
 scoreboard's deaths + 1 for every player who was in the game to the end and respawned after their last death; a
 life ends within 15 ticks after 412 of the 413 timeline deaths (the other: the recording player's slot cleared
 761 ticks late); after `deployTick` no step between consecutive samples of a life exceeds 5 m.
+
+## How gadgets end
+
+Deduced from the records around each entity (`dissect/entity_ends.go`), after r6-rec-reverse's `recexport`
+(`objectEnds`, `droppedGadgets`, `selmaStages`, MIT):
+
+| Field | Rule |
+| --- | --- |
+| `endCause`, `endedBy` | for an entity removed while in the world: `shot` when a shot ends within 0.6 m of it, 0.6 s before to 0.05 s after (`endedBy` the shooter, of either side); the gadget of a blast within 4 m, 0.6 s before to 0.1 s after (`endedBy` its player), or `detonated` when the blast is its owner's own; `pickedUp` when the owner is within 2 m and nothing else explains it |
+| `droppedBy` | the player who died within 1 s and 0.5 m of where it appeared |
+| `follows` | Ace's S.E.L.M.A.: each step is a new strip with the same owner, within 0.1 m across, 0.45–0.6 m lower and 0.5–4.5 s later (about 1.1 s in Y11S4 pro rounds); `follows` is the entity of the step before |
+| `owners` | later updates that name another player than the placer (`{tick, …, player}`): a drone Mozzie captured, a picked-up defuser (after r6-rec-reverse `owners.csv`) |
+| `width` | a barricade's nominal width: 1.183 m single doorway, 1.412 m window, 2.183 m double doorway, 2.603 m wide (r6-rec-reverse `BarricadeArchetypeWidths`) |
+
+On 60 pro rounds, of 2,755 gadgets removed in the world 1,079 ended by their own blast, 66 shot, 43 picked up, 68 by
+another blast; 31 of 39 S.E.L.M.A. made a second step.
+
+## Map object states
+
+The fixed parts of the map (static entities) send updates whose transform group (mask `0x80`) carries a state word:
+`[u8 s]`, then `s&1` position (16 bytes), `s&2` quaternion (16), `s&4` placed flag (1), `s&8` `[u16 word]`. `mapStates`
+lists every change of the word (the word starts at 0) with the object's position and yaw; `hatch` marks objects
+within 1.5 m of a known hatch of the map. On hatches `0x8000` (32768) is intact and 0 is broken (r6-rec-reverse
+`map_states.csv`); the other values (`0x4000`, `0xC000`) are not named. About 150 objects per round.

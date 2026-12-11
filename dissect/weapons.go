@@ -4,6 +4,8 @@ import (
 	"encoding/binary"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 // Weapons in hand are entities of the entity channel whose component chain (the class hash list of
@@ -416,6 +418,28 @@ func weaponAttachments(b []byte, i int) map[string]string {
 	return out
 }
 
+// attachmentNamesOf names the attachment ids of weaponAttachments by Chisel's UID list.
+func attachmentNamesOf(ids map[string]string) map[string]string {
+	out := map[string]string{}
+	for slot, id := range ids {
+		uid, err := strconv.ParseUint(strings.TrimPrefix(id, "0x"), 16, 64)
+		if err != nil {
+			continue
+		}
+		if n, ok := attachmentNames[uid]; ok && n.slot == slot {
+			if strings.HasPrefix(n.name, "NONE") {
+				out[slot] = "none"
+			} else {
+				out[slot] = n.name
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // Weapon block states (the u32 after the block's first word; Y11S2 block 8BFF08F2, Y11S4 3D215B63).
 // 4 and 5 alternate shot after shot; 12 and 13 last the weapon's draw and put-away times. The reload
 // codes are checked against the HUD reloads (docs/format/weapons.md); the others keep their code.
@@ -459,8 +483,12 @@ type PlayerWeapon struct {
 	// FireInterval is the weapon's cycle time between shots, seconds (60 / rounds per minute).
 	FireInterval float32 `json:"fireInterval,omitempty"`
 	// Attachments maps sight, barrel, grip, underbarrel, magazine, skin, attachmentSkin and charm to
-	// the item ids in the weapon's spawn record (names of the ids are not known).
+	// the item ids in the weapon's spawn record.
 	Attachments map[string]string `json:"attachments,omitempty"`
+	// AttachmentNames gives the game's name of the sight, barrel, grip, underbarrel and magazine ids
+	// ("none" for an empty slot) from Chisel's UID list (attachments_generated.go); ids not in it are left
+	// out. The list is from 2024: attachments added since have no name.
+	AttachmentNames map[string]string `json:"attachmentNames,omitempty"`
 	Shots       int               `json:"shots"`
 	// AmmoSpent is how many rounds the HUD ammo count of the slot went down by (Slot set).
 	AmmoSpent int           `json:"ammoSpent,omitempty"`
@@ -595,7 +623,7 @@ func (r *Reader) readWeapons(clock roundClock, owners map[uint64]int) {
 		}
 		player := r.Header.Players[t.player]
 		w := PlayerWeapon{Username: player.Username, TeamIndex: player.TeamIndex, Entity: e,
-			Attachments: t.attachments, Shots: len(t.shots), States: t.states}
+			Attachments: t.attachments, AttachmentNames: attachmentNamesOf(t.attachments), Shots: len(t.shots), States: t.states}
 		if s, ok := slots[e]; ok {
 			w.Slot, w.Weapon, w.WeaponName, w.AmmoSpent = s.slot, hashHex(s.item), WeaponName(s.item), s.spent
 		}

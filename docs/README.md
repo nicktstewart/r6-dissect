@@ -54,7 +54,7 @@ Topics:
 | [Loadouts and weapon names](format/loadouts.md) | inventory records, ammo, weapon hashes, reloads (HUD channel) |
 | [Weapons in hand, shots and hits](format/weapons.md) | weapon entities and states (draw, put away, firing, reload), shots with their traces, attachments, weapon class and fire mode, speed, the last hit's side, damage class and body region |
 | [Player actions](format/actions.md) | item in hand and its use (throws, deploys, drones, abilities, reinforcing), item ids, observing and spectating |
-| [Health, damage and downs](format/health.md) | health component, damage, heals, armor, downs, revives |
+| [Health, damage and downs](format/health.md) | health component, damage, heals, armor, downs, revives, deduced cause and attacker of each change |
 | [Timeline channel](format/timeline.md) | the game's log of kills, downs (with the downer), revives, plants; Team Deathmatch kills |
 | [Rappel](format/rappel.md) | rope and hook entities, who is on the rope |
 | [Pings](format/pings.md) | marker channel: yellow and smart pings, spotted enemies |

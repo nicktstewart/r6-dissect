@@ -115,6 +115,27 @@ references the victim at a hit. Only lethal hits get a source:
   uses it where the scoreboard credit is missing (`downedByFrom: "timeline"`); where both exist they agree for
   217 of 219 downs.
 
+### Causes
+
+Every health change also gets `cause` and `by`, deduced from what was near the player (`dissect/causes.go`), after
+the rules of [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reverse) (MIT,
+`cmd/recexport/deduced.go`: `damageCauses`, `healCauses`), rebuilt on this parser's records:
+
+| `cause` | Rule |
+| --- | --- |
+| `bullet` | gun damage (`hitDamage` of a gun class), `by` the shooter whose shot line passes the victim 0.5 s before to 0.15 s after (the [duel](duels.md) test; enemies before teammates) |
+| a blast's gadget (`Frag Grenade`, `Nitro Cell`, `Impact Grenade`, …) | a damaging blast within 6 m, 0.05 s before to 0.3 s after; `by` the blast's player |
+| `gas`, `fire`, `barbed_wire`, `gu`, `trax`, `surya_gate`, `evil_eye` | an enemy gadget or cloud in the world at the time, within its radius, dealing its step damage (15; 12 or 14; 5; 3; 15; 30; 5) |
+| `razorbloom`, `phone` | a Razorbloom Shell gone within 0.5 s and 6 m; Dokkaebi's phone gone within 0.7 s and 2 m for a loss of 40 |
+| `overheal` | 1 HP while above the maximum (the boost decaying) |
+| `oryx_dash` | 5 HP to Oryx with nothing else found |
+| `explosive` | explosive damage with no source found |
+| `revive`, `finka`, `kona`, `doc` | gains: the teammate within 2 m (revive), Finka's boost, a Kóna Station within 2.5 m, else the healer on the team |
+
+For lethal hits `by` is the kill feed's killer. Checked by deducing lethal hits too (`R6_CAUSE_CHECK=1`): `by` equals
+the feed's killer for 165 of 167 Y11S4 kills and 419 of 429 pro kills (60 rounds); 99 % of non-lethal damage gets a
+cause and 91–93 % a `by`.
+
 Damage per hit has one dominant value per weapon (for example M4 44, MP5 27, Vector 23, TCSG12 75), with lower
 values for limbs and range falloff.
 
