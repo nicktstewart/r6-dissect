@@ -37,6 +37,7 @@ layout, so older rounds have no effects.
 | `end` | tick of the end record; absent when not in the recording |
 | `player` | the player whose character, carried item or gadget is the entity or the instigator |
 | `position` | from property `31B59556`; absent without one |
+| `points` | the points of a cloud (gas, fire, a Kawan swarm) as it spreads: `{tick, position}`, each point once with the tick it first appeared. From the `0x40` point lists, which every update sends whole (after r6-rec-reverse `effect_points`) |
 
 Kinds: `explosion`, `breach`, `barricade`, `smoke`, `flash`, `gadget`, `reinforcement`, `weapon`, `debris`, `hit`
 (a hit on a character, shield or panel, as on [Destruction](destruction.md)) and `impact` (an unnamed class with a
