@@ -230,7 +230,10 @@ by gait: 0.1, 0.6, 1.9, 2.8 and 3.9 m/s (Y11S4, 30 rounds).
 forces. Of gun shots ([ammo](loadouts.md#ammo)), 82 % (Y11S4) and 84 % (Y11S3) are fired with ADS set; the flag
 agrees with the blend (over 0.5) in 96 % of readings (30 rounds). The lean target is ±90 in 38 % of readings
 (left 17 %, right 21 % in the reference's naming); the first animation bone moves sideways in opposite directions
-for the two values, but which one is left is not verified, so `lean` keeps the reference's sign.
+for the two values, and `lean` keeps the reference's sign: `lean` 1 is right of the view, −1 left. Checked on
+fights with a hit (r6-scout's `apps/desktop/sight`, 2026-12-13): when the straight line from the shooter's eye to the
+target is blocked by the 3D level, moving the eye 0.4 m right of the view for 1 (left for −1) clears it 121 times,
+the other way 18.
 
 **Ground pitch.** On foot, the f32 pitch is within 5° of the camera block's pitch ([aim](#aim)) in 99.7 % of
 572,492 readings (30 rounds). It is not exported (the camera pitch already is).
