@@ -518,6 +518,7 @@ async function showRound(round, name) {
 
   const tickTime = buildTickClock(round);
   state.round = round;
+  state.roundName = name;
   state.players = buildPlayers(round, tickTime);
   state.byName = new Map(state.players.map((p) => [p.name, p]));
   state.events = buildEvents(round, tickTime);
@@ -557,14 +558,23 @@ async function showRound(round, name) {
   const sameMap = state.mapName === mapName;
   state.mapName = mapName;
   const base = state.calibration._about.imageBase;
-  const keepGrid = !cal && sameMap && state.floors.length === 1 && state.floors[0].grid; // same grid across a match's rounds
-  state.floors = cal ? cal.floors.map((f) => ({ ...f, img: imageCache.get(base + f.file) || null })) : keepGrid ? state.floors : [gridFloor(state.players)];
+  // the desktop app draws floor plans from the level it built (window.R6V_PLANS); they win over the published floor
+  // plans unless the user picked those (localStorage "r6v-plan" = "published")
+  let plans = null;
+  if (window.R6V_PLANS && localStorage.getItem("r6v-plan") !== "published") {
+    try { plans = await window.R6V_PLANS(mapName, cal ? cal.floors.map((f) => ({ name: f.name, z: f.z })) : null); } catch (e) { console.warn("floor plans:", e); }
+  }
+  const src = (f) => f.url || base + f.file;
+  const keepGrid = !cal && !plans && sameMap && state.floors.length === 1 && state.floors[0].grid; // same grid across a match's rounds
+  const source = plans ? plans.floors : cal ? cal.floors : null;
+  state.planSource = plans ? "drawn" : cal ? "published" : "grid";
+  state.floors = source ? source.map((f) => ({ ...f, img: imageCache.get(src(f)) || null })) : keepGrid ? state.floors : [gridFloor(state.players)];
   await Promise.all(state.floors.map((f) => f.img || f.grid ? null : new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => { f.img = img; imageCache.set(base + f.file, img); resolve(); };
+    img.onload = () => { f.img = img; imageCache.set(src(f), img); resolve(); };
     img.onerror = () => resolve();
-    img.src = base + f.file;
+    img.src = src(f);
   })));
   // floor of every static item, once
   for (const d of state.decals) d.floor = floorOf(d.pos.z);
@@ -587,7 +597,7 @@ async function showRound(round, name) {
   if (!sameMap) fitView(); // keep the zoom between rounds of one match
   if (window.R6V3D) window.R6V3D.round();
   setStatus(`${name}: ${mapName}, round ${round.roundNumber != null ? round.roundNumber + 1 : "?"}, ${state.players.length} players` +
-    (cal ? "" : ` (no floor plan for ${mapName} yet: all floors on a 5 m grid)`) +
+    (plans ? " · floor plans drawn from your 3D level" : cal ? "" : ` (no floor plan for ${mapName} yet: all floors on a 5 m grid)`) +
     (round.matchType && round.matchType.name === "TeamDeathmatch" ? ` · Team Deathmatch: ${state.players.reduce((a, p) => a + (p.lives || 0), 0)} lives followed` : ""));
   draw();
 }
@@ -1193,12 +1203,29 @@ function renderFloors() {
     b.onclick = () => { state.follow = null; setFloor(i); };
     el.appendChild(b);
   });
+  // in the desktop app: our drawing from the 3D level, or the published floor plan, for comparing
+  if (window.R6V_PLANS && state.planSource !== "grid") {
+    const t = document.createElement("button");
+    t.className = "btn plan-source";
+    t.textContent = state.planSource === "drawn" ? "Drawn" : "Published";
+    t.title = state.planSource === "drawn" ? "Floor plans drawn from your 3D level. Click for the published floor plans." : "Published floor plans. Click for the ones drawn from your 3D level.";
+    t.onclick = async () => {
+      localStorage.setItem("r6v-plan", state.planSource === "drawn" ? "published" : "drawn");
+      const [at, floor, follow] = [state.t, state.floor, state.follow];
+      await showRound(state.round, state.roundName);
+      if (floor < state.floors.length) setFloor(floor);
+      fitView();
+      state.follow = follow;
+      seek(at);
+    };
+    el.appendChild(t);
+  }
 }
 
 function setFloor(i) {
   if (i === state.floor) return;
   state.floor = i;
-  [...$("floors").children].forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
+  [...$("floors").children].filter((b) => !b.classList.contains("plan-source")).forEach((b, j) => b.setAttribute("aria-pressed", String(j === i)));
   draw();
 }
 
