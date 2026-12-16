@@ -13,6 +13,7 @@ const CALIBRATION_URLS = [
 ];
 const TEAM_COLORS = { Attack: "#e8742c", Defense: "#2f8fe0" };
 const NEUTRAL = "#8a93a0";
+const ROUND_SECONDS = 180; // the action phase in ranked and pro rounds (the replay does not say)
 const TRAIL_SECONDS = 5;
 const KILL_LINE_SECONDS = 4;
 const PING_SECONDS = 6;
@@ -561,15 +562,17 @@ async function showRound(round, name) {
   // the desktop app draws floor plans from the level it built (window.R6V_PLANS); they win over the published floor
   // plans unless the user picked those (localStorage "r6v-plan" = "published")
   let plans = null;
-  if (window.R6V_PLANS && localStorage.getItem("r6v-plan") !== "published") {
+  const pick = localStorage.getItem("r6v-plan") || "clean";
+  if (window.R6V_PLANS && pick !== "published") {
     try { plans = await window.R6V_PLANS(mapName, cal ? cal.floors.map((f) => ({ name: f.name, z: f.z })) : null); } catch (e) { console.warn("floor plans:", e); }
   }
   const src = (f) => f.url || base + f.file;
   const keepGrid = !cal && !plans && sameMap && state.floors.length === 1 && state.floors[0].grid; // same grid across a match's rounds
-  const source = plans ? plans.floors : cal ? cal.floors : null;
-  state.planSource = plans ? "drawn" : cal ? "published" : "grid";
+  const clean = plans && pick === "clean" && plans.clean && plans.clean.length ? plans.clean : null;
+  const source = clean || (plans ? plans.floors : cal ? cal.floors : null);
+  state.planSource = clean ? "clean" : plans ? "drawn" : cal ? "published" : "grid";
   state.floors = source ? source.map((f) => ({ ...f, img: imageCache.get(src(f)) || null })) : keepGrid ? state.floors : [gridFloor(state.players)];
-  await Promise.all(state.floors.map((f) => f.img || f.grid ? null : new Promise((resolve) => {
+  await Promise.all(state.floors.map((f) => f.img || f.grid || f.vector ? null : new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => { f.img = img; imageCache.set(src(f), img); resolve(); };
@@ -724,7 +727,7 @@ function resize() {
 
 function fitView() {
   const f = state.floors[state.floor];
-  if (!f || !(f.img || f.grid)) return;
+  if (!f || !(f.img || f.grid || f.vector)) return;
   const w = f.img ? f.img.width : f.width, h = f.img ? f.img.height : f.height;
   const r = canvas.getBoundingClientRect();
   const s = Math.min(r.width / w, r.height / h) * 0.95;
@@ -1103,6 +1106,62 @@ function playerTip(p, st, s) {
   return `${nameHTML(p.name)}${p.op ? ` · ${esc(p.op)}` : ""}<br><span class="m">${bits.join("<br>")}</span>`;
 }
 
+// The clean plan as shapes (r6-sight's Simple::vector, in its pixel grid), drawn crisp at any zoom: white walls,
+// grey low cover, windows, yellow dashed soft walls, steps, and hatches as a dashed square with a marked centre.
+const WALL_M = 0.26; // a wall's drawn width, in metres
+const VEC = { bg: "#141a24", wall: "#eef1f5", low: "#4d5665", window: "#8592a6", soft: "#f2c230", step: "#aeb6c2", hatch: "#9aa4b2", mark: "#f2c230" };
+function vectorPaths(f) {
+  if (f.paths) return f.paths;
+  const fill = (list) => { const p = new Path2D(); for (const [x, y, w, h] of list || []) p.rect(x, y, w, h); return p; };
+  const v = f.vector;
+  const soft = new Path2D();
+  for (const [x, y, w, h] of v.soft || []) {
+    if (w >= h) { soft.moveTo(x, y + h / 2); soft.lineTo(x + w, y + h / 2); } else { soft.moveTo(x + w / 2, y); soft.lineTo(x + w / 2, y + h); }
+  }
+  const line = (list) => { const p = new Path2D(); for (const [x0, y0, x1, y1] of list || []) { p.moveTo(x0, y0); p.lineTo(x1, y1); } return p; };
+  return (f.paths = { wall: fill(v.wall), wallLines: line(v.wallLines), low: fill(v.low), window: fill(v.window),
+    windowLines: line(v.windowLines), step: fill(v.step), soft });
+}
+function drawVector(f, px) {
+  const P = vectorPaths(f);
+  const ppm = f.matrix ? Math.abs(f.matrix[0][0]) : 16;
+  ctx.fillStyle = VEC.bg;
+  ctx.fillRect(0, 0, f.width, f.height);
+  ctx.fillStyle = VEC.low; ctx.fill(P.low);
+  ctx.fillStyle = VEC.step; ctx.fill(P.step);
+  // every wall one width, as on a floor plan; the ends are square so walls meet cleanly at corners
+  const W = WALL_M * ppm;
+  ctx.save();
+  ctx.lineCap = "square";
+  ctx.lineWidth = W;
+  ctx.strokeStyle = VEC.wall; ctx.stroke(P.wallLines);
+  ctx.fillStyle = VEC.wall; ctx.fill(P.wall);
+  ctx.lineCap = "butt";
+  ctx.strokeStyle = VEC.window; ctx.stroke(P.windowLines);
+  ctx.fillStyle = VEC.window; ctx.fill(P.window);
+  ctx.restore();
+  ctx.save();
+  ctx.strokeStyle = VEC.soft; ctx.lineWidth = W; ctx.lineCap = "butt";
+  ctx.setLineDash([0.4 * ppm, 0.2 * ppm]);
+  ctx.stroke(P.soft);
+  // hatches: a dashed square, and a yellow box with a cross in the middle
+  ctx.setLineDash([0.25 * ppm, 0.18 * ppm]);
+  ctx.lineWidth = Math.max(1.5 * px, 0.08 * ppm);
+  ctx.strokeStyle = VEC.hatch;
+  for (const [x, y, w, h] of f.vector.hatch || []) {
+    ctx.strokeRect(x, y, w, h);
+    const s = Math.min(w, h) * 0.34, cx = x + w / 2, cy = y + h / 2;
+    ctx.save();
+    ctx.setLineDash([]);
+    ctx.fillStyle = VEC.mark; ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
+    ctx.strokeStyle = VEC.bg; ctx.lineWidth = s * 0.14;
+    ctx.beginPath(); ctx.moveTo(cx - s * 0.3, cy - s * 0.3); ctx.lineTo(cx + s * 0.3, cy + s * 0.3);
+    ctx.moveTo(cx + s * 0.3, cy - s * 0.3); ctx.lineTo(cx - s * 0.3, cy + s * 0.3); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 function draw() {
   const dpr = window.devicePixelRatio || 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1114,6 +1173,7 @@ function draw() {
   ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.x, dpr * v.y);
   if (floor.img) ctx.drawImage(floor.img, 0, 0);
   const px = 1 / v.scale; // one screen pixel in image units
+  if (floor.vector) drawVector(floor, px);
   if (floor.grid) drawGrid(floor, px);
 
   const o = opts();
@@ -1148,6 +1208,14 @@ function updateClock() {
   }
   $("clock").textContent = label;
   $("time").value = t;
+  // the broadcast clock counts down: prep, then the round's 3 minutes, then the defuser's 45 seconds once planted
+  const acts = (state.round && state.round.defuserActions) || [];
+  const plant = acts.find((x) => x.kind === "plant" && x.completed);
+  const planted = t >= 0 && plant && t >= plant.end.time;
+  const left = t < 0 ? -t : planted ? Math.max(0, 45 - (t - plant.end.time)) : Math.max(0, ROUND_SECONDS - t);
+  const ht = $("hudTime");
+  ht.textContent = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
+  ht.className = t < 0 ? "prep" : planted ? "planted" : "";
 }
 
 function fmt(sec) {
@@ -1207,10 +1275,12 @@ function renderFloors() {
   if (window.R6V_PLANS && state.planSource !== "grid") {
     const t = document.createElement("button");
     t.className = "btn plan-source";
-    t.textContent = state.planSource === "drawn" ? "Drawn" : "Published";
-    t.title = state.planSource === "drawn" ? "Floor plans drawn from your 3D level. Click for the published floor plans." : "Published floor plans. Click for the ones drawn from your 3D level.";
+    const NEXT = { clean: "drawn", drawn: "published", published: "clean" };
+    const LABEL = { clean: "Clean", drawn: "Detailed", published: "Published" };
+    t.textContent = LABEL[state.planSource];
+    t.title = `${{ clean: "Clean floor plan drawn from your 3D level", drawn: "Detailed floor plan drawn from your 3D level", published: "Published floor plan" }[state.planSource]}. Click for the ${LABEL[NEXT[state.planSource]].toLowerCase()} one.`;
     t.onclick = async () => {
-      localStorage.setItem("r6v-plan", state.planSource === "drawn" ? "published" : "drawn");
+      localStorage.setItem("r6v-plan", NEXT[state.planSource]);
       const [at, floor, follow] = [state.t, state.floor, state.follow];
       await showRound(state.round, state.roundName);
       if (floor < state.floors.length) setFloor(floor);
@@ -1251,34 +1321,52 @@ function renderRoundInfo() {
   }
   el.innerHTML = rows.join("");
   el.hidden = false;
+  // the score as the round started, as the broadcast shows it
+  const [A, B] = hudSides();
+  for (const [[role, team], id] of [[A, "scoreA"], [B, "scoreB"]]) {
+    $(id).textContent = team ? (team.startingScore ?? "") : "";
+    $(id).style.background = TEAM_COLORS[role] || NEUTRAL;
+  }
+  $("hudSub").textContent = [r.roundNumber != null ? `Round ${r.roundNumber + 1}` : "", r.site ? cleanName(r.site) : ""].filter(Boolean).join(" · ");
+  $("hudSub").title = $("hudSub").textContent;
 }
 
+// The scoreboard over the map, after the broadcast's: each team's five players in a row (name, operator, health,
+// kills, weapon), the score and the clock between them. Team 0 stays on the left across rounds.
+function hudSides() {
+  const teams = state.round.teams || [];
+  const roles = [...new Set(state.players.map((p) => p.team))];
+  const left = (teams[0] && teams[0].role) || roles[0];
+  const right = (teams[1] && teams[1].role) || roles.find((r) => r !== left);
+  return [[left, teams[0], "hudA"], [right, teams[1], "hudB"]];
+}
+
+const short = (role) => ({ Attack: "ATK", Defense: "DEF" }[role] || role || "");
+
 function renderPlayers() {
-  const el = $("players");
-  el.innerHTML = "";
-  let lastTeam = null;
-  for (const p of state.players) {
-    if (p.team !== lastTeam) {
-      const h = document.createElement("li");
-      h.className = "team-head";
-      h.textContent = p.team;
-      h.style.color = p.color;
-      el.appendChild(h);
-      lastTeam = p.team;
+  for (const [role, team, id] of hudSides()) {
+    const el = $(id);
+    el.style.setProperty("--team", TEAM_COLORS[role] || NEUTRAL);
+    el.innerHTML = `<div class="hud-team"><span class="tn"></span><span class="role">${esc(short(role))}</span></div><div class="hud-cards"></div>`;
+    el.querySelector(".tn").textContent = team ? cleanName(team.name) : role || "";
+    const cards = el.querySelector(".hud-cards");
+    for (const p of state.players.filter((q) => q.team === role)) {
+      const b = document.createElement("button");
+      b.className = "pc";
+      b.dataset.name = p.name;
+      b.title = `Follow ${p.name}`;
+      const gun = p.loadout && p.loadout.primary && p.loadout.primary.name;
+      b.innerHTML = `<span class="pc-top"><span class="pc-n"></span><span class="pc-kd" title="Kills so far"></span></span>
+        <span class="pc-hp"><span class="hpfill"></span></span>
+        <span class="pc-bot"><span class="pc-op"></span><span class="pc-gun"></span><span class="pstate"></span><span class="pc-hpn"></span></span>`;
+      b.querySelector(".pc-op").textContent = p.op || "?";
+      b.querySelector(".pc-n").textContent = p.name;
+      b.querySelector(".pc-gun").textContent = gun || "";
+      b.onclick = () => { state.follow = state.follow === p.name ? null : p.name; followFloor(); draw(); };
+      cards.appendChild(b);
     }
-    const li = document.createElement("li");
-    li.className = "player";
-    li.dataset.name = p.name;
-    li.innerHTML = `<span class="swatch" style="background:${p.color}"></span>
-      <span class="pmain"><span class="prow"><span class="n"></span><span class="op"></span></span>
-      <span class="hp"><span class="hpfill"></span></span><span class="pstate"></span></span>
-      <span class="kd" title="Kills so far · deaths"></span>`;
-    li.querySelector(".n").textContent = p.name;
-    li.querySelector(".op").textContent = p.op;
-    li.title = "Follow this player";
-    li.onclick = () => { state.follow = state.follow === p.name ? null : p.name; followFloor(); draw(); };
-    el.appendChild(li);
   }
+  $("hud").hidden = false;
 }
 
 function killsBy(name, t) {
@@ -1289,21 +1377,21 @@ function killsBy(name, t) {
 
 function updatePlayerList() {
   const t = state.t;
-  for (const li of $("players").querySelectorAll("li.player")) {
+  for (const li of $("hud").querySelectorAll(".pc")) {
     const p = state.byName.get(li.dataset.name);
     if (!p) continue;
     const st = statusAt(p, t);
     li.classList.toggle("dead", st.dead);
+    li.classList.toggle("downed", !!st.downed);
     li.classList.toggle("selected", p.name === state.follow);
-    const fill = li.querySelector(".hpfill");
     const f = st.max ? Math.max(0, Math.min(1, st.hp / st.max)) : 0;
-    fill.style.width = `${f * 100}%`;
-    fill.style.background = st.downed ? "#d33" : f > 0.5 ? "#4caf50" : f > 0.25 ? "#e0a020" : "#d33";
+    li.querySelector(".hpfill").style.width = `${st.dead ? 0 : f * 100}%`;
+    li.querySelector(".pc-hpn").textContent = st.dead || !st.max ? "" : `${Math.round(st.hp)}`;
     const po = st.posture;
     const tags = st.dead ? ["dead"] : [st.downed ? "downed" : "", STATE_LABELS[po.state] && po.state !== "downed" ? STATE_LABELS[po.state] : "",
       st.reload ? "reloading" : "", po.ads ? "ADS" : ""].filter(Boolean);
     li.querySelector(".pstate").textContent = tags.join(" · ");
-    li.querySelector(".kd").textContent = `${killsBy(p.name, t)}`;
+    li.querySelector(".pc-kd").textContent = `${killsBy(p.name, t)}`;
   }
 }
 
@@ -1387,14 +1475,15 @@ function renderFeed() {
     li.onclick = () => seek(e.t - 2);
     feed.appendChild(li);
   }
-  if (!rows.length) feed.innerHTML = "<li class='m'>No events recorded.</li>";
 }
 
+// The feed over the map shows what has happened so far, newest on top, as the broadcast's kill feed does.
+const FEED_ROWS = 7;
 function updateFeedCursor() {
-  for (const li of $("feed").children) {
-    if (li.dataset.t === undefined) continue;
-    li.classList.toggle("future", Number(li.dataset.t) > state.t);
-  }
+  const rows = [...$("feed").children];
+  const past = rows.filter((li) => Number(li.dataset.t) <= state.t);
+  const shown = new Set(past.slice(-FEED_ROWS));
+  for (const li of rows) li.hidden = !shown.has(li);
 }
 
 function renderMarks() {
