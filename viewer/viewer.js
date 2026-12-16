@@ -1108,56 +1108,63 @@ function playerTip(p, st, s) {
 
 // The clean plan as shapes (r6-sight's Simple::vector, in its pixel grid), drawn crisp at any zoom: white walls,
 // grey low cover, windows, yellow dashed soft walls, steps, and hatches as a dashed square with a marked centre.
-const WALL_M = 0.26; // a wall's drawn width, in metres
-const VEC = { bg: "#141a24", wall: "#eef1f5", low: "#4d5665", window: "#8592a6", soft: "#f2c230", step: "#aeb6c2", hatch: "#9aa4b2", mark: "#f2c230" };
+const WALL_M = 0.24; // a wall's drawn width, in metres
+// r6replay's own plan colours: the app's green-black, chalk walls, sand for what can be opened up
+const VEC = { bg: "#0f1413", wall: "#e4e9e3", half: "#8d9893", window: "#7fb2cf", obj: "#27302e", objEdge: "#56625e",
+  step: "#6f7c77", soft: "#c9a26b" };
 function vectorPaths(f) {
   if (f.paths) return f.paths;
-  const fill = (list) => { const p = new Path2D(); for (const [x, y, w, h] of list || []) p.rect(x, y, w, h); return p; };
   const v = f.vector;
-  const soft = new Path2D();
-  for (const [x, y, w, h] of v.soft || []) {
-    if (w >= h) { soft.moveTo(x, y + h / 2); soft.lineTo(x + w, y + h / 2); } else { soft.moveTo(x + w / 2, y); soft.lineTo(x + w / 2, y + h); }
-  }
+  const fill = (list) => { const p = new Path2D(); for (const [x, y, w, h] of list || []) p.rect(x, y, w, h); return p; };
   const line = (list) => { const p = new Path2D(); for (const [x0, y0, x1, y1] of list || []) { p.moveTo(x0, y0); p.lineTo(x1, y1); } return p; };
-  return (f.paths = { wall: fill(v.wall), wallLines: line(v.wallLines), low: fill(v.low), window: fill(v.window),
-    windowLines: line(v.windowLines), step: fill(v.step), soft });
+  const objects = new Path2D();
+  for (const q of v.objects || []) { objects.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) objects.lineTo(q[i][0], q[i][1]); objects.closePath(); }
+  // soft walls: a band along the panel's long side
+  const soft = (v.soft || []).map(([x, y, w, h]) => w >= h ? { x0: x, y0: y + h / 2, x1: x + w, y1: y + h / 2 } : { x0: x + w / 2, y0: y, x1: x + w / 2, y1: y + h });
+  return (f.paths = { wall: fill(v.wall), wallLines: line(v.wallLines), lowLines: line(v.lowLines), low: fill(v.low),
+    window: fill(v.window), windowLines: line(v.windowLines), step: fill(v.step), objects, soft });
 }
 function drawVector(f, px) {
   const P = vectorPaths(f);
   const ppm = f.matrix ? Math.abs(f.matrix[0][0]) : 16;
+  const W = WALL_M * ppm;
   ctx.fillStyle = VEC.bg;
   ctx.fillRect(0, 0, f.width, f.height);
-  ctx.fillStyle = VEC.low; ctx.fill(P.low);
+  ctx.save();
+  // furniture: blocks with a fine edge
+  ctx.fillStyle = VEC.obj; ctx.fill(P.objects); ctx.fill(P.low);
+  ctx.strokeStyle = VEC.objEdge; ctx.lineWidth = Math.max(px, 0.03 * ppm); ctx.stroke(P.objects);
   ctx.fillStyle = VEC.step; ctx.fill(P.step);
-  // every wall one width, as on a floor plan; the ends are square so walls meet cleanly at corners
-  const W = WALL_M * ppm;
-  ctx.save();
-  ctx.lineCap = "square";
-  ctx.lineWidth = W;
-  ctx.strokeStyle = VEC.wall; ctx.stroke(P.wallLines);
-  ctx.fillStyle = VEC.wall; ctx.fill(P.wall);
+  // half walls: thinner and grey; windows: a thin blue line; walls: one width, square ends so corners close
   ctx.lineCap = "butt";
-  ctx.strokeStyle = VEC.window; ctx.stroke(P.windowLines);
+  ctx.strokeStyle = VEC.half; ctx.lineWidth = 0.6 * W; ctx.stroke(P.lowLines);
+  ctx.strokeStyle = VEC.window; ctx.lineWidth = 0.4 * W; ctx.stroke(P.windowLines);
   ctx.fillStyle = VEC.window; ctx.fill(P.window);
-  ctx.restore();
-  ctx.save();
-  ctx.strokeStyle = VEC.soft; ctx.lineWidth = W; ctx.lineCap = "butt";
-  ctx.setLineDash([0.4 * ppm, 0.2 * ppm]);
-  ctx.stroke(P.soft);
-  // hatches: a dashed square, and a yellow box with a cross in the middle
-  ctx.setLineDash([0.25 * ppm, 0.18 * ppm]);
-  ctx.lineWidth = Math.max(1.5 * px, 0.08 * ppm);
-  ctx.strokeStyle = VEC.hatch;
+  ctx.lineCap = "square";
+  ctx.strokeStyle = VEC.wall; ctx.lineWidth = W; ctx.stroke(P.wallLines);
+  ctx.fillStyle = VEC.wall; ctx.fill(P.wall);
+  // soft walls: an outlined band with diagonal stripes (breakable)
+  ctx.lineCap = "butt";
+  for (const s of P.soft) {
+    const len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
+    if (len < 1) continue;
+    const ux = (s.x1 - s.x0) / len, uy = (s.y1 - s.y0) / len, nx = -uy * W / 2, ny = ux * W / 2;
+    ctx.beginPath();
+    ctx.moveTo(s.x0 + nx, s.y0 + ny); ctx.lineTo(s.x1 + nx, s.y1 + ny); ctx.lineTo(s.x1 - nx, s.y1 - ny); ctx.lineTo(s.x0 - nx, s.y0 - ny); ctx.closePath();
+    ctx.fillStyle = VEC.bg; ctx.fill();
+    ctx.strokeStyle = VEC.soft; ctx.lineWidth = Math.max(px, 0.035 * ppm); ctx.stroke();
+    ctx.save(); ctx.clip();
+    ctx.beginPath();
+    for (let t = -W; t < len + W; t += 0.28 * ppm) {
+      ctx.moveTo(s.x0 + ux * t + nx, s.y0 + uy * t + ny); ctx.lineTo(s.x0 + ux * (t + W) - nx, s.y0 + uy * (t + W) - ny);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+  // hatches: the opening's outline and a cross through it
+  ctx.strokeStyle = VEC.soft; ctx.lineWidth = Math.max(1.5 * px, 0.06 * ppm);
   for (const [x, y, w, h] of f.vector.hatch || []) {
     ctx.strokeRect(x, y, w, h);
-    const s = Math.min(w, h) * 0.34, cx = x + w / 2, cy = y + h / 2;
-    ctx.save();
-    ctx.setLineDash([]);
-    ctx.fillStyle = VEC.mark; ctx.fillRect(cx - s / 2, cy - s / 2, s, s);
-    ctx.strokeStyle = VEC.bg; ctx.lineWidth = s * 0.14;
-    ctx.beginPath(); ctx.moveTo(cx - s * 0.3, cy - s * 0.3); ctx.lineTo(cx + s * 0.3, cy + s * 0.3);
-    ctx.moveTo(cx + s * 0.3, cy - s * 0.3); ctx.lineTo(cx - s * 0.3, cy + s * 0.3); ctx.stroke();
-    ctx.restore();
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y + h); ctx.moveTo(x + w, y); ctx.lineTo(x, y + h); ctx.stroke();
   }
   ctx.restore();
 }
