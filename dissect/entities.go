@@ -73,6 +73,7 @@ type WorldEntity struct {
 	spawnTick int
 	placer    string
 	placedAt  Vec3 // position when placed (Position ends as the last one)
+	yawKnown  bool // a rotation has given the facing; later updates without one keep it
 }
 
 // OwnerChange is a player an entity's update names, from that update on.
@@ -200,6 +201,7 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 		e.Position = &Vec3{x, y, z}
 		e.LastSeen = &t
 		var yaw float32
+		turned := false
 		if flags&movementFlagRotation == movementFlagRotation {
 			q := [4]float32{float32At(r.b, i+6+16), float32At(r.b, i+6+20), float32At(r.b, i+6+24), float32At(r.b, i+6+28)}
 			if n := q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]; n > 0.98 && n < 1.02 {
@@ -208,8 +210,19 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 				}
 				if isUnitish(q[2], q[3]) {
 					yaw = facing(2 * math.Atan2(float64(q[2]), float64(q[3])))
+					if !e.yawKnown {
+						// the updates before the first turn faced the same way
+						for k := range e.Samples {
+							e.Samples[k].Yaw = yaw
+						}
+						e.yawKnown = true
+					}
+					turned = true
 				}
 			}
+		}
+		if !turned && e.yawKnown && len(e.Samples) > 0 {
+			yaw = e.Samples[len(e.Samples)-1].Yaw // an update without a rotation keeps the last facing
 		}
 		e.Samples = append(e.Samples, MovementSample{
 			Tick: tick, Phase: t.Phase, Clock: t.Clock, Time: t.Time, X: x, Y: y, Z: z, Yaw: yaw,

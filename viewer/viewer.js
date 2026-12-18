@@ -496,14 +496,20 @@ function buildGadgets(round) {
     // lastSeen is only the last position update (a static object sends one): an object stays until removed
     const endT = (e.removed || {}).time;
     if (start == null) continue;
-    const samples = (e.samples || []).filter((s) => Number.isFinite(s.x)).map((s) => ({ t: s.time, x: s.x, y: s.y, z: s.z })).sort((a, b) => a.t - b.t);
+    const drone = /drone/i.test(e.type);
+    const samples = (e.samples || []).filter((s) => Number.isFinite(s.x)).map((s) => ({ t: s.time, x: s.x, y: s.y, z: s.z, yaw: s.yaw || 0 })).sort((a, b) => a.t - b.t);
     const moving = samples.length > 2 && samples.some((s) => Math.hypot(s.x - samples[0].x, s.y - samples[0].y) > 0.5);
-    const pos = e.position || (samples[0] ? samples[0] : null);
-    if (!pos) continue;
+    const placedYaw = yawOf(e.rotation);
+    if (drone) fillYaw(samples, placedYaw);
+    const p = e.position || (samples[0] ? samples[0] : null);
+    if (!p) continue;
+    const last = samples[samples.length - 1];
+    const pos = { x: p.x, y: p.y, z: p.z, yaw: last ? last.yaw : placedYaw ?? 0 };
     out.push({
       type: e.type, owner: e.owner || e.ownerGuess || "", start, end: endT == null ? Infinity : endT,
-      removed: !!e.removed, pos, rotation: e.rotation || null, samples: moving ? samples : null, fortify: FORTIFY_TYPES.has(e.type),
-      drone: /drone/i.test(e.type),
+      removed: !!e.removed, pos, rotation: e.rotation || null,
+      // drones keep their path even when they only turn on the spot: the drone camera looks where they face
+      samples: moving || (drone && samples.length > 1) ? samples : null, fortify: FORTIFY_TYPES.has(e.type), drone,
     });
   }
   return out;
@@ -687,6 +693,24 @@ function statusAt(p, t) {
   return { hp, max, downed, dead, posture: po, reload };
 }
 
+// yawOf: the facing of a placed object's rotation (quaternion x, y, z, w), degrees counterclockwise from +X. Its
+// forward is the object's own +Y, as for characters (drones drive along it).
+function yawOf(q) {
+  if (!q) return null;
+  const [x, y, z, w] = q;
+  const fx = 2 * (x * y - w * z), fy = 1 - 2 * (x * x + z * z);
+  return Math.hypot(fx, fy) < 1e-6 ? null : (Math.atan2(fy, fx) * 180) / Math.PI;
+}
+
+// fillYaw: a drone sample without a rotation keeps the facing before it. Exports made before r6-dissect carried the
+// facing forward write 0 there (an exact 0 from a real rotation is rare enough to read the same way).
+function fillYaw(samples, placed) {
+  const first = samples.find((s) => s.yaw !== 0);
+  let yaw = first ? first.yaw : placed ?? 0;
+  for (const s of samples) { if (s.yaw !== 0) yaw = s.yaw; else s.yaw = yaw; }
+}
+
+// gadgetPos: where a gadget is at time t, with its facing (yaw, degrees) for drones
 function gadgetPos(g, t) {
   if (!g.samples) return g.pos;
   const s = g.samples;
@@ -695,7 +719,8 @@ function gadgetPos(g, t) {
   let lo = 0, hi = s.length - 1;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (s[mid].t <= t) lo = mid; else hi = mid; }
   const a = s[lo], b = s[hi], f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
-  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f };
+  const turn = ((((b.yaw ?? 0) - (a.yaw ?? 0)) % 360) + 540) % 360 - 180;
+  return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, z: a.z + (b.z - a.z) * f, yaw: (a.yaw ?? 0) + turn * f };
 }
 
 function colorOf(name) {

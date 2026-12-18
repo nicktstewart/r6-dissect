@@ -203,6 +203,12 @@ td.neg { color: #d33; }
 .view3d-bar .btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 .view3d-bar .chk { font-size: 12px; background: rgba(0,0,0,.45); padding: 3px 8px; border-radius: 6px; color: #e6e6e6; }
 .view3d-bar [hidden] { display: none; }
+.drone3d { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 3; display: flex; gap: 8px; align-items: center; background: rgba(10,12,16,.82); border: 1px solid rgba(255,255,255,.12); border-radius: 8px; padding: 6px 8px; color: #e6e6e6; font-size: 12px; max-width: calc(100% - 28px); }
+.drone3d[hidden], .drone3d [hidden] { display: none; }
+.drone3d .who { min-width: 220px; text-align: center; line-height: 1.35; }
+.drone3d .m { opacity: .75; }
+.drone3d .sees { opacity: 1; }
+.drone3d .btn[data-step] { font-size: 18px; line-height: 1; padding: 2px 10px; }
 .labels3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .labels3d[hidden] { display: none; }
 .lbl3d { position: absolute; left: 0; top: 0; font-size: 11px; line-height: 1; padding: 2px 5px; border-radius: 4px; background: rgba(10,12,16,.72); color: #f2f2f2; border-left: 3px solid; white-space: nowrap; }

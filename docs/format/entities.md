@@ -99,7 +99,8 @@ record's entity ID otherwise.
 
 - Heading: the rotation about Z is `2·atan2(qz, qw)`. Characters and drones face along local +Y, so the heading
   (counter-clockwise from +X) is that angle + 90°.
-- Updates are sent on change. A stationary player produces gaps; hold the last value.
+- Updates are sent on change. A stationary player produces gaps; hold the last value. A drone update without a
+  rotation keeps the drone's last heading: the export's samples carry it forward (earlier exports wrote 0 there).
 - z separates floors. On Chalet, for example: basement ≈ −3.5, 1F ≈ 0–1, 2F ≈ 4.4.
 - Quaternions with NaN components occur; check before use.
 
