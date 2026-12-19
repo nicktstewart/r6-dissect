@@ -20,7 +20,8 @@ const DESKTOP = !!(window.R6V_DESKTOP || window.__TAURI__ || window.__TAURI_INTE
 const CAMERAS = ["orbit", "follow", "eyes", "drone", "top"];
 const CAMERA_LABELS = { orbit: "Free", follow: "Follow", eyes: "Eyes", drone: "Drone", top: "Top" };
 const DRONE_EYE = 0.12; // the drone camera over the drone's recorded position, metres
-const DRONE_FOV = 78, VIEW_FOV = 55;
+const DRONE_FOV = 78, VIEW_FOV = 55, OVER_FOV = 65;
+const DRONE_MODE_KEY = "r6dissect.viewer.droneMode";
 const EYE = { stand: 1.62, crouch: 1.05, prone: 0.35 };
 const FORTIFY_SIZE = { // metres: width, height, thickness (docs/format/entities.md: anchors)
   reinforcement: [1.15, 2.5, 0.4], // thicker than the panel so it shows on both faces of the wall
@@ -104,7 +105,13 @@ const view = {
   drones: [], // {g, group}: every drone of the round
   drone: null, // the drone the drone camera looks through (a gadget of S.gadgets)
   droneLook: { yaw: 0, pitch: 0 }, // the user's look around from the drone's facing, radians
+  // the drone camera: "over" sits just behind and above the drone and swings around it (as Follow does for a
+  // player), "pov" looks through the drone's own camera (as Eyes does)
+  droneMode: "over",
+  droneOrbit: { yaw: 0, pitch: 0.5, dist: 1.6 }, // "over": the swing around the drone's facing, radians, and metres
+  droneSight: null, // the drone camera's position and facing this frame: {pos, dir}
 };
+try { if (localStorage.getItem(DRONE_MODE_KEY) === "pov") view.droneMode = "pov"; } catch (_) { /* private mode */ }
 try { view.xray = localStorage.getItem("r6dissect.viewer.xray") !== "0"; } catch (_) { /* private mode */ }
 
 // ---------- the mode switch and toolbar ----------
@@ -125,7 +132,7 @@ const dronePanel = document.createElement("div");
 dronePanel.className = "drone3d";
 dronePanel.hidden = true;
 dronePanel.innerHTML = `<button class="btn" data-step="-1" title="Previous drone (Up)" aria-label="Previous drone">&#8249;</button>
-  <div class="who"><div class="name"></div><div class="m when"></div><div class="m sees" title="Players with nothing of the map model between them and the drone's camera. Holes blown in walls and floors are not counted"></div></div>
+  <div class="who"><div class="seg modes" role="group" aria-label="Drone camera"><button class="btn" data-dmode="over" title="Just behind and above the drone: drag to swing around it, wheel for distance (C switches)">Over the drone</button><button class="btn" data-dmode="pov" title="Through the drone's own camera: drag to look around (C switches)">Drone's view</button></div><div class="name"></div><div class="m when"></div><div class="m sees" title="Players with nothing of the map model between them and the drone's camera. Holes blown in walls and floors are not counted"></div></div>
   <button class="btn" data-step="1" title="Next drone (Down)" aria-label="Next drone">&#8250;</button>
   <button class="btn prep-btn" title="The moment the action phase starts: every prep drone where it was left">End of prep</button>`;
 stage.appendChild(dronePanel);
@@ -133,6 +140,7 @@ dronePanel.addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.dataset.step) stepDrone(Number(b.dataset.step));
+  if (b.dataset.dmode) setDroneMode(b.dataset.dmode);
   if (b.classList.contains("prep-btn")) V.seek(-0.05);
 });
 
@@ -141,7 +149,7 @@ function camTitle(c) {
     orbit: "As in the game's replay: drag to look around, W A S D to move, wheel (or Q and E) down and up, Alt slower, Shift and Ctrl a floor up and down. Double-click a spot to go to it, F to frame the round. V cycles cameras",
     follow: "Behind the followed player, looking where they aim (click a player to follow). Drag to swing around, wheel for distance, double-click to reset",
     eyes: "The followed player's own view along their aim",
-    drone: "Through a drone's camera, where it faces. Up and Down (or the arrows in the panel) flip through the drones out at this moment. Drag to look around, double-click to look ahead again",
+    drone: "A drone: from just behind it, or through its own camera (C switches). Up and Down (or the arrows in the panel) flip through the drones out at this moment. Drag to look around, wheel for distance, double-click to reset",
     top: "Straight down: drag to pan, wheel to zoom",
   }[c];
 }
@@ -196,7 +204,7 @@ function setCamera(c) {
   const was = view.camera;
   view.camera = c;
   dronePanel.hidden = !view.on || c !== "drone";
-  camera.fov = c === "drone" ? DRONE_FOV : VIEW_FOV;
+  camera.fov = c !== "drone" ? VIEW_FOV : view.droneMode === "pov" ? DRONE_FOV : OVER_FOV;
   camera.updateProjectionMatrix();
   for (const b of bar.querySelectorAll("[data-cam]")) b.setAttribute("aria-pressed", String(b.dataset.cam === c));
   controls.enabled = c === "top"; // the free camera flies on its own (freeLook, fly)
@@ -216,6 +224,7 @@ function setCamera(c) {
   if (c === "follow" || c === "eyes" || c === "drone") {
     view.chase.yaw = 0; view.chase.pitch = 0;
     view.droneLook.yaw = 0; view.droneLook.pitch = 0;
+    Object.assign(view.droneOrbit, { yaw: 0, pitch: 0.5 });
     view.camInit = false;
   }
   frame();
@@ -234,6 +243,7 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.altKey) return;
   if (e.code === "KeyV") setCamera(CAMERAS[(CAMERAS.indexOf(view.camera) + 1) % CAMERAS.length]);
   if (e.code === "KeyF") { if (view.camera !== "orbit") setCamera("orbit"); frameRound(); }
+  if (view.camera === "drone" && e.code === "KeyC") setDroneMode(view.droneMode === "pov" ? "over" : "pov");
   if (view.camera === "drone" && (e.code === "ArrowUp" || e.code === "ArrowDown")) { stepDrone(e.code === "ArrowDown" ? 1 : -1); e.preventDefault(); }
   if (FLY.has(e.code)) {
     if (view.camera !== "orbit") setCamera("orbit");
@@ -718,6 +728,11 @@ function makeFigure(p) {
   return { group, body, head, nose, facing, aim, ring, mark, corpse, label, outline, p };
 }
 
+const droneRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.85 }));
+droneRing.renderOrder = 21;
+droneRing.visible = false;
+scene.add(droneRing);
+
 // makeDrone: a small disc in its owner's colour on two wheels, with a nose where its camera faces (+X)
 function makeDrone(color) {
   const group = new THREE.Group();
@@ -759,15 +774,25 @@ function stepDrone(dir) {
   const i = pool.indexOf(view.drone);
   view.drone = pool[i < 0 ? (dir > 0 ? 0 : pool.length - 1) : (i + dir + pool.length) % pool.length];
   view.droneLook.yaw = 0; view.droneLook.pitch = 0;
+  Object.assign(view.droneOrbit, { yaw: 0, pitch: 0.5 });
   view.camInit = false;
   if (view.camera !== "drone") setCamera("drone");
   else frame();
 }
 
+function setDroneMode(m) {
+  view.droneMode = m;
+  try { localStorage.setItem(DRONE_MODE_KEY, m); } catch (_) { /* private mode */ }
+  for (const b of dronePanel.querySelectorAll("[data-dmode]")) b.setAttribute("aria-pressed", String(b.dataset.dmode === m));
+  view.droneLook.yaw = 0; view.droneLook.pitch = 0;
+  if (view.camera === "drone") setCamera("drone"); // the field of view, and a fresh start
+}
+
 function droneEye(g, t) {
   const p = V.gadgetPos(g, Math.min(Math.max(t, g.start), g.end));
-  const yaw = ((p.yaw ?? 0) * Math.PI) / 180 + view.droneLook.yaw;
-  const pitch = view.droneLook.pitch;
+  const pov = view.droneMode === "pov";
+  const yaw = ((p.yaw ?? 0) * Math.PI) / 180 + (pov ? view.droneLook.yaw : 0);
+  const pitch = pov ? view.droneLook.pitch : 0;
   return {
     pos: new THREE.Vector3(p.x, p.y, p.z + DRONE_EYE),
     dir: new THREE.Vector3(Math.cos(yaw) * Math.cos(pitch), Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch)),
@@ -778,8 +803,16 @@ function droneEye(g, t) {
 function droneCam(dt) {
   const g = view.drone;
   if (view.camera !== "drone" || !g) return false;
-  const { pos, dir } = droneEye(g, S.t);
-  const target = pos.clone().addScaledVector(dir, 6);
+  const sight = droneEye(g, S.t);
+  view.droneSight = sight;
+  let pos = sight.pos, target = sight.pos.clone().addScaledVector(sight.dir, 6);
+  if (view.droneMode === "over") {
+    // behind and above the drone, looking past it the way it faces; kept on the drone's side of walls
+    const { yaw, back, dist } = overSpot(sight);
+    const pivot = sight.pos.clone();
+    pos = pivot.clone().addScaledVector(back, dist);
+    target = pivot.clone().addScaledVector(new THREE.Vector3(Math.cos(yaw), Math.sin(yaw), 0), Math.min(0.6, dist * 0.3)).setZ(pivot.z - dist * 0.12); // the drone a little over the middle, clear of the panel
+  }
   if (!view.camInit) { view.camPos.copy(pos); view.camTarget.copy(target); view.camInit = true; }
   const k = 1 - Math.exp(-dt * 30);
   view.camPos.lerp(pos, k);
@@ -791,20 +824,52 @@ function droneCam(dt) {
   return view.camPos.distanceToSquared(pos) > 1e-6 || view.camTarget.distanceToSquared(target) > 1e-6;
 }
 
+// overSpot: where the camera over the drone goes. Behind it at the user's swing if there is room; a drone tucked
+// under furniture or against a wall has none there, so the camera swings round to the nearest side that is open
+// enough, or else the most open one. Recomputed only when the drone or the swing changes.
+const OVER_TURNS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].map((d) => (d * Math.PI) / 180);
+let overCache = null;
+function overSpot(sight) {
+  const O = view.droneOrbit;
+  const base = Math.atan2(sight.dir.y, sight.dir.x);
+  const key = [sight.pos.x, sight.pos.y, sight.pos.z, base, O.yaw, O.pitch, O.dist].map((v) => v.toFixed(3)).join();
+  if (overCache && overCache.key === key) return overCache.spot;
+  const need = Math.min(O.dist, 0.9);
+  let best = null;
+  for (const lift of [0, 0.45]) {
+    for (const turn of OVER_TURNS) {
+      const yaw = base + O.yaw + turn;
+      const pitch = Math.min(1.45, O.pitch + lift);
+      const back = new THREE.Vector3(-Math.cos(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch));
+      const wall = rayLevel(sight.pos, back, O.dist + 0.2, null);
+      const room = wall === null ? O.dist : Math.max(0.05, wall - 0.12);
+      const spot = { yaw, back, dist: Math.min(O.dist, room) };
+      if (room >= need) { best = spot; break; }
+      if (!best || room > best.dist) best = spot;
+    }
+    if (best && best.dist >= need) break;
+  }
+  overCache = { key, spot: best };
+  return best;
+}
+
 function updateDronePanel(seen) {
   if (dronePanel.hidden) return;
   const g = view.drone;
   const name = dronePanel.querySelector(".name"), when = dronePanel.querySelector(".when"), sees = dronePanel.querySelector(".sees");
   dronePanel.querySelector(".prep-btn").hidden = !(S.tMin < 0);
+  for (const b of dronePanel.querySelectorAll("[data-dmode]")) b.setAttribute("aria-pressed", String(b.dataset.dmode === view.droneMode));
   if (!g) { name.textContent = "No drones in this round"; when.textContent = ""; sees.textContent = ""; return; }
   const out = dronesOut(S.t);
   const i = out.indexOf(g);
   const all = S.gadgets.filter((x) => x.drone);
   name.innerHTML = `<b>${i >= 0 ? `Drone ${i + 1} of ${out.length} out` : `Drone ${all.indexOf(g) + 1} of ${all.length}`}</b> · ` +
     `<span style="color:${V.colorOf(g.owner)}">${V.esc(g.owner ? V.nm(g.owner) : "unknown owner")}</span>${g.type !== "drone" ? ` <span class="m">(${V.esc(g.type)})</span>` : ""}`;
-  when.textContent = S.t < g.start ? `Not out yet: out at ${V.fmtT(g.start)}`
+  const at = V.gadgetPos(g, Math.min(Math.max(S.t, g.start), g.end));
+  const floor = (S.floors[V.floorOf(at.z + 0.3)] || {}).name;
+  when.textContent = (floor ? `${floor} · ` : "") + (S.t < g.start ? `Not out yet: out at ${V.fmtT(g.start)}`
     : S.t > g.end ? `${g.removed ? "Gone" : "Last seen"} at ${V.fmtT(g.end)}: showing where it was then`
-    : `Out since ${V.fmtT(g.start)}${g.end !== Infinity ? ` · ${g.removed ? "gone" : "last seen"} at ${V.fmtT(g.end)}` : ""}`;
+    : `Out since ${V.fmtT(g.start)}${g.end !== Infinity ? ` · ${g.removed ? "gone" : "last seen"} at ${V.fmtT(g.end)}` : ""}`);
   if (S.t < g.start || S.t > g.end) sees.textContent = "";
   else if (seen) sees.innerHTML = seen.length ? `In view: ${seen.map((n) => `<span style="color:${V.colorOf(n)}">${V.esc(V.nm(n))}</span>`).join(", ")}` : "No one in view";
 }
@@ -978,7 +1043,7 @@ function frame() {
 
   for (const d of view.drones) {
     const g = d.g;
-    const through = view.camera === "drone" && view.drone === g;
+    const through = view.camera === "drone" && view.drone === g && view.droneMode === "pov";
     const on = !through && t >= g.start && t <= g.end && (o.gadgets || view.camera === "drone");
     d.group.visible = on;
     if (!on) continue;
@@ -986,6 +1051,10 @@ function frame() {
     d.group.position.set(p.x, p.y, p.z);
     d.group.rotation.z = ((p.yaw ?? 0) * Math.PI) / 180;
   }
+  // the chosen drone, ringed so it is easy to find from over it
+  const chosen = view.camera === "drone" && view.droneMode === "over" && view.drones.find((d) => d.g === view.drone);
+  droneRing.visible = !!chosen && chosen.group.visible;
+  if (droneRing.visible) droneRing.position.copy(chosen.group.position).setZ(chosen.group.position.z + 0.01);
   updateDronePanel(null);
 
   if (view.followName !== S.follow && view.camera !== "drone") { view.followName = S.follow; view.camInit = false; }
@@ -1118,11 +1187,11 @@ function placeLabels(o) {
     const show = (o.names || drone) && fig.group.visible && !(view.camera === "eyes" && S.follow === fig.p.name);
     if (!show) { fig.label.hidden = true; continue; }
     if (drone && !inSight(fig)) { fig.label.hidden = true; continue; }
+    if (seen && !fig.corpse.visible) seen.push(fig.p.name);
     tmp.copy(fig.group.position);
     tmp.z += 2.1;
     tmp.project(camera);
     if (tmp.z > 1 || Math.abs(tmp.x) > 1.1 || Math.abs(tmp.y) > 1.1) { fig.label.hidden = true; continue; }
-    if (seen && !fig.corpse.visible) seen.push(fig.p.name);
     if (drone && !o.names) { fig.label.hidden = true; continue; }
     fig.label.hidden = false;
     fig.label.style.transform = `translate(${((tmp.x + 1) / 2) * r.width}px, ${((1 - tmp.y) / 2) * r.height}px) translate(-50%, -100%)`;
@@ -1139,7 +1208,9 @@ function placeLabels(o) {
 // inSight: the drone camera sees some of this player: their head or chest with nothing of the map model in between
 const sightFrom = new THREE.Vector3(), sightTo = new THREE.Vector3(), sightDir = new THREE.Vector3();
 function inSight(fig) {
-  sightFrom.copy(camera.position);
+  const D = view.droneSight;
+  if (!D) return false;
+  sightFrom.copy(D.pos);
   for (const part of [fig.head, fig.body, fig.corpse]) {
     if (!part.visible) continue;
     part.getWorldPosition(sightTo);
@@ -1147,13 +1218,12 @@ function inSight(fig) {
     const dist = sightDir.length();
     if (dist < 0.01) return true;
     sightDir.divideScalar(dist);
-    if (sightDir.dot(camera.getWorldDirection(tmp2)) < Math.cos(((DRONE_FOV / 2 + 15) * Math.PI) / 180)) continue; // behind or beside the camera
+    if (sightDir.dot(D.dir) < Math.cos(((DRONE_FOV / 2 + 15) * Math.PI) / 180)) continue; // behind or beside the drone's camera
     const hit = rayLevel(sightFrom, sightDir, dist, null);
     if (hit === null || hit > dist - 0.3) return true;
   }
   return false;
 }
-const tmp2 = new THREE.Vector3();
 
 function render() {
   dirty = true;
@@ -1174,8 +1244,13 @@ canvas.addEventListener("pointermove", (e) => {
     return;
   }
   if (downAt && e.buttons && view.camera === "drone") {
-    view.droneLook.yaw -= (e.clientX - downAt.lx) * 0.004;
-    view.droneLook.pitch = THREE.MathUtils.clamp(view.droneLook.pitch - (e.clientY - downAt.ly) * 0.004, -1.2, 1.2);
+    if (view.droneMode === "over") {
+      view.droneOrbit.yaw -= (e.clientX - downAt.lx) * 0.006;
+      view.droneOrbit.pitch = THREE.MathUtils.clamp(view.droneOrbit.pitch + (e.clientY - downAt.ly) * 0.005, -0.15, 1.45);
+    } else {
+      view.droneLook.yaw -= (e.clientX - downAt.lx) * 0.004;
+      view.droneLook.pitch = THREE.MathUtils.clamp(view.droneLook.pitch - (e.clientY - downAt.ly) * 0.004, -1.2, 1.2);
+    }
     downAt.lx = e.clientX; downAt.ly = e.clientY;
     dirty = true;
     return;
@@ -1191,6 +1266,12 @@ canvas.addEventListener("wheel", (e) => {
     camera.position.z -= Math.sign(e.deltaY) * (held.has("Alt") ? 0.1 : 0.4);
     view.focus = null;
     aimFree();
+    return;
+  }
+  if (view.camera === "drone" && view.droneMode === "over") {
+    e.preventDefault();
+    view.droneOrbit.dist = THREE.MathUtils.clamp(view.droneOrbit.dist * Math.exp(e.deltaY * 0.0012), 0.5, 15);
+    dirty = true;
     return;
   }
   if (view.camera !== "follow") return;
@@ -1212,7 +1293,7 @@ canvas.addEventListener("pointerup", (e) => {
 });
 canvas.addEventListener("dblclick", (e) => {
   if (view.camera === "follow") { view.chase.yaw = 0; view.chase.pitch = 0; view.chase.dist = 4.5; return; }
-  if (view.camera === "drone") { view.droneLook.yaw = 0; view.droneLook.pitch = 0; dirty = true; return; }
+  if (view.camera === "drone") { view.droneLook.yaw = 0; view.droneLook.pitch = 0; Object.assign(view.droneOrbit, { yaw: 0, pitch: 0.5, dist: 1.6 }); dirty = true; return; }
   if (view.camera === "eyes") return;
   const r = canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);

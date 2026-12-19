@@ -207,6 +207,11 @@ td.neg { color: #d33; }
 .drone3d[hidden], .drone3d [hidden] { display: none; }
 .drone3d .who { min-width: 220px; text-align: center; line-height: 1.35; }
 .drone3d .m { opacity: .75; }
+.drone3d .modes { display: flex; justify-content: center; margin-bottom: 4px; }
+.drone3d .modes .btn { border-radius: 0; padding: 2px 9px; font-size: 12px; }
+.drone3d .modes .btn:first-child { border-radius: 6px 0 0 6px; }
+.drone3d .modes .btn:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+.drone3d .modes .btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 .drone3d .sees { opacity: 1; }
 .drone3d .btn[data-step] { font-size: 18px; line-height: 1; padding: 2px 10px; }
 .labels3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
