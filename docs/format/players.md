@@ -164,7 +164,9 @@ local Y11S4 ranked rounds of 2 matches. In every one:
   kills and deaths.
 
 The parser marks the player who left with `replacedBy` (the substitute's username), skips them wherever it
-matches by player ID, and moves the kill feed rows that name them to the substitute (`dissect/substitutes.go`).
+matches by player ID, and moves the kill feed rows that name them to the substitute (`dissect/substitutes.go`). It
+does so only when exactly two players of one team share an ID: Y8S2 replays give several players, often a whole
+team, the same ID, which is not a substitution.
 On those rounds the feed's kills then match the scoreboard and the timeline for every player.
 
 A player who leaves without a substitute keeps their own ID; they have no track or loadout from the round
