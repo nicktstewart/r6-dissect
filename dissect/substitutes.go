@@ -10,20 +10,24 @@ package dissect
 // player with that ID, has the scoreboard row and the timeline's kills, and the feed names the player
 // who left. See docs/format/players.md#substitutes.
 
-// markSubstitutes sets ReplacedBy on every header player whose player ID a later header player shares.
+// markSubstitutes sets ReplacedBy on a header player whose player ID exactly one later header player of the
+// same team shares. Older replays (Y8S2) give several players one ID, often a whole team's: an ID shared by
+// more than two players, or across teams, is not a substitution.
 func (h *Header) markSubstitutes() {
 	last := make(map[uint64]int, len(h.Players))
+	count := make(map[uint64]int, len(h.Players))
 	for i, p := range h.Players {
 		if p.ID != 0 {
 			last[p.ID] = i
+			count[p.ID]++
 		}
 	}
 	for i := range h.Players {
 		p := &h.Players[i]
-		if p.ID == 0 {
+		if p.ID == 0 || count[p.ID] != 2 {
 			continue
 		}
-		if j := last[p.ID]; j != i && h.Players[j].Username != p.Username {
+		if j := last[p.ID]; j != i && h.Players[j].Username != p.Username && h.Players[j].TeamIndex == p.TeamIndex {
 			p.ReplacedBy = h.Players[j].Username
 		}
 	}
