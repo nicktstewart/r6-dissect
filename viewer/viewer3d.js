@@ -802,13 +802,17 @@ function droneEye(g, t) {
 // droneCam puts the camera on the chosen drone, looking where it faces
 function droneCam(dt) {
   const g = view.drone;
+  cutUniforms.uPeekOn.value = 0;
   if (view.camera !== "drone" || !g) return false;
   const sight = droneEye(g, S.t);
   view.droneSight = sight;
   let pos = sight.pos, target = sight.pos.clone().addScaledVector(sight.dir, 6);
   if (view.droneMode === "over") {
-    // behind and above the drone, looking past it the way it faces; kept on the drone's side of walls
-    const { yaw, back, dist } = overSpot(sight);
+    // behind and above the drone at the user's swing, looking past it the way it faces. The camera goes through
+    // furniture and walls freely: the peek leaves out whatever lies between it and the drone
+    const O = view.droneOrbit;
+    const yaw = Math.atan2(sight.dir.y, sight.dir.x) + O.yaw, dist = O.dist;
+    const back = new THREE.Vector3(-Math.cos(yaw) * Math.cos(O.pitch), -Math.sin(yaw) * Math.cos(O.pitch), Math.sin(O.pitch));
     const pivot = sight.pos.clone();
     pos = pivot.clone().addScaledVector(back, dist);
     target = pivot.clone().addScaledVector(new THREE.Vector3(Math.cos(yaw), Math.sin(yaw), 0), Math.min(0.6, dist * 0.3)).setZ(pivot.z - dist * 0.12); // the drone a little over the middle, clear of the panel
@@ -821,36 +825,13 @@ function droneCam(dt) {
   camera.up.set(0, 0, 1);
   camera.lookAt(view.camTarget);
   controls.target.copy(view.camTarget); // the free camera carries on from here
-  return view.camPos.distanceToSquared(pos) > 1e-6 || view.camTarget.distanceToSquared(target) > 1e-6;
-}
-
-// overSpot: where the camera over the drone goes. Behind it at the user's swing if there is room; a drone tucked
-// under furniture or against a wall has none there, so the camera swings round to the nearest side that is open
-// enough, or else the most open one. Recomputed only when the drone or the swing changes.
-const OVER_TURNS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].map((d) => (d * Math.PI) / 180);
-let overCache = null;
-function overSpot(sight) {
-  const O = view.droneOrbit;
-  const base = Math.atan2(sight.dir.y, sight.dir.x);
-  const key = [sight.pos.x, sight.pos.y, sight.pos.z, base, O.yaw, O.pitch, O.dist].map((v) => v.toFixed(3)).join();
-  if (overCache && overCache.key === key) return overCache.spot;
-  const need = Math.min(O.dist, 0.9);
-  let best = null;
-  for (const lift of [0, 0.45]) {
-    for (const turn of OVER_TURNS) {
-      const yaw = base + O.yaw + turn;
-      const pitch = Math.min(1.45, O.pitch + lift);
-      const back = new THREE.Vector3(-Math.cos(yaw) * Math.cos(pitch), -Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch));
-      const wall = rayLevel(sight.pos, back, O.dist + 0.2, null);
-      const room = wall === null ? O.dist : Math.max(0.05, wall - 0.12);
-      const spot = { yaw, back, dist: Math.min(O.dist, room) };
-      if (room >= need) { best = spot; break; }
-      if (!best || room > best.dist) best = spot;
-    }
-    if (best && best.dist >= need) break;
+  if (view.droneMode === "over") {
+    cutUniforms.uPeekOn.value = 1;
+    cutUniforms.uPeekA.value.copy(view.camPos);
+    cutUniforms.uPeekB.value.copy(sight.pos);
+    cutUniforms.uPeekFloor.value = sight.pos.z - DRONE_EYE + 0.04;
   }
-  overCache = { key, spot: best };
-  return best;
+  return view.camPos.distanceToSquared(pos) > 1e-6 || view.camTarget.distanceToSquared(target) > 1e-6;
 }
 
 function updateDronePanel(seen) {
@@ -1492,6 +1473,7 @@ function levelMaterial(part) {
   if (part === "plate") cutMaterial(m, 3); // the boards of floors over joists
   if (part === "structure") cutMaterial(m, 5); // panelling and skirting on a soft wall: only inside damaged soft walls
   if (part === "boards") cutMaterial(m, 4); // the same, drawn wherever they are: r6-maps found the joists under them
+  if (!m.onBeforeCompile || m.onBeforeCompile === THREE.Material.prototype.onBeforeCompile) cutMaterial(m, 9); // furniture, ground: only the drone camera's peek
   return m;
 }
 
@@ -1514,6 +1496,12 @@ const cutUniforms = {
   // untextured plates are blockers it never draws, such as one over Villa's stairwell
   uSlabs: { value: Array.from({ length: 256 }, () => new THREE.Vector4()) },
   uSlabCount: { value: 0 },
+  // the over-the-drone camera's peek: everything in a cone from the camera (uPeekA) to the drone (uPeekB) is
+  // left out, so furniture and walls in between never hide it. uPeekOn 0 turns it off.
+  uPeekOn: { value: 0 },
+  uPeekA: { value: new THREE.Vector3() },
+  uPeekB: { value: new THREE.Vector3() },
+  uPeekFloor: { value: 0 }, // nothing at or below this height is left out: the floor under the drone stays
 };
 const GRID_CELL = 4;
 
@@ -1526,6 +1514,7 @@ function cutMaterial(mat, mode) {
     sh.fragmentShader = sh.fragmentShader
       .replace("void main() {", `uniform highp sampler2D uCuts; uniform int uCutCount; uniform float uTime; uniform int uCutMode;
 uniform vec2 uGridOrigin; uniform vec2 uGridDim; uniform int uGridStart; uniform vec4 uSlabs[256]; uniform int uSlabCount;
+uniform float uPeekOn; uniform vec3 uPeekA; uniform vec3 uPeekB; uniform float uPeekFloor;
 varying vec3 vCutWorld;
 vec4 cutAt(int i) { return texelFetch(uCuts, ivec2(i % ${CUT_W}, i / ${CUT_W}), 0); }
 // an integer hash of a cell, the same in cutHash (JavaScript) to the bit
@@ -1551,6 +1540,17 @@ bool chunked(vec2 p, vec2 o, vec2 r, float s) {
   return length((bq * s - o) / r) < 0.72 + 0.4 * cutHash(bc, k + 3u);
 }
 void applyCuts() {
+  if (uPeekOn > 0.5 && vCutWorld.z > uPeekFloor) { // the peek: a cone 0.8 m across at the camera, 0.6 m at the drone,
+    // up to the drone; never the floor it is on
+    vec3 ab = uPeekB - uPeekA;
+    float len = length(ab), t = dot(vCutWorld - uPeekA, ab) / (len * len);
+    if (t > -0.05 && t < 1.0) {
+      float r = mix(0.4, 0.3, clamp(t, 0.0, 1.0));
+      vec3 off = vCutWorld - uPeekA - ab * t;
+      if (dot(off, off) < r * r) discard;
+    }
+  }
+  if (uCutMode == 9) return; // parts no cut opens: only the peek
   if (uCutMode == 3) {
     bool under = false;
     for (int i = 0; i < 128; i++) {
