@@ -19,8 +19,13 @@ and current for Y11S4 (Operation Vital Signal, December 2026).
 - **Format reference**: [docs/](docs/README.md) documents the `.rec` byte format topic by topic, including
   [season changes](docs/format/seasons.md), and [map calibration](docs/calibration.md).
 
-**Built with it**: [CCLAN 2026 stats on R6 Replay Stats](https://www.r6replaystats.com/competition/cclan-2026),
-tournament statistics aggregated from every match replay of the event, made with an earlier version of this parser.
+**Built with it**:
+
+- [R6 Replay](https://r6replay.com) ([source](https://github.com/nicktstewart/r6replay), AGPL-3.0): a free,
+  open-source desktop and web app on this parser's JSON: match stats, CSV and Excel exports, coaching, and its own
+  2D and 3D round viewer. Start there if you want an app rather than a parser.
+- [CCLAN 2026 stats on R6 Replay Stats](https://www.r6replaystats.com/competition/cclan-2026), tournament
+  statistics aggregated from every match replay of the event, made with an earlier version of this parser.
 
 ## Quick start
 
