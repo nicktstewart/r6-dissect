@@ -238,6 +238,9 @@ type timerPoint struct {
 	ms   int
 }
 
+// maxTimerSeconds is the longest timer taken as real: custom games run rounds of up to 30 minutes.
+const maxTimerSeconds = 3600
+
 // readTimerMs returns the millisecond timer readings in tick order, without the 0 readings (the
 // start of the file and the drop at round end).
 func (r *Reader) readTimerMs() []timerPoint {
@@ -247,7 +250,7 @@ func (r *Reader) readTimerMs() []timerPoint {
 			continue
 		}
 		ms := int(binary.LittleEndian.Uint32(r.b[i+5:]))
-		if ms == 0 || ms > 600_000 {
+		if ms == 0 || ms > maxTimerSeconds*1000 {
 			continue
 		}
 		tick := tickBefore(r.b, i)

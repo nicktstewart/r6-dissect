@@ -299,7 +299,20 @@ func (r *Reader) readMovement() {
 			characters[entity] = playerIndex // Skopos' shells stay listed as entities too
 		}
 	}
-	r.readEntities(tickAt, clock, characters, owners)
+	// The opening snapshot holds stray markers with ticks far past the round's end (a 30-minute custom game had
+	// its map barricades placed after 37 minutes): what sits there was there from the start.
+	last := 0
+	for _, m := range r.Movement {
+		if n := len(m.Samples); n > 0 && m.Samples[n-1].Tick > last {
+			last = m.Samples[n-1].Tick
+		}
+	}
+	r.readEntities(func(offset int) int {
+		if tick := tickAt(offset); last == 0 || tick <= last+roundEndSlack {
+			return tick
+		}
+		return 0
+	}, clock, characters, owners)
 	r.readDefuserActions(frames, clock, tickAt)
 	r.readDestruction(blocks, clock, blocks[len(blocks)-1].tick)
 	r.attributeHits()
@@ -321,6 +334,9 @@ func (r *Reader) readMovement() {
 	r.deduceEntityEnds()
 	r.buildDuels(clock)
 }
+
+// roundEndSlack is how many ticks objects may still change after the last recorded movement (about a minute).
+const roundEndSlack = 5000
 
 // lifeDeathSlack is how many ticks a death may come after its life's end (the slot cleared) and still
 // end that life; the slot is cleared 0–10 ticks after the death tick.
@@ -704,7 +720,7 @@ func (r *Reader) newRoundClock(plantFrames []defuserFrame) roundClock {
 		}
 		clock := float64(binary.LittleEndian.Uint32(r.b[i+5:]))
 		tick := tickBefore(r.b, i)
-		if tick < 0 || clock > 600 {
+		if tick < 0 || clock > maxTimerSeconds {
 			continue
 		}
 		jumpedDown := last-clock > 5 && tick-lastTick < clockJumpTicks

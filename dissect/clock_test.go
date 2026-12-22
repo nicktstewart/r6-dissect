@@ -208,3 +208,14 @@ func TestClockStrayReadingDoesNotSplitAction(t *testing.T) {
 	near(t, "clock at 100 s", clock, 80, 0.05)
 	near(t, "time at 100 s", elapsed, 100, 0.05)
 }
+
+// A custom game's action phase can run 30 minutes.
+func TestClockLongCustomRound(t *testing.T) {
+	pts, tick := countdown(nil, 1, 45, 30)
+	pts, _ = countdown(pts, tick+1, 1800, 1500)
+	rc := timerReplay(pts).newRoundClock(nil)
+	phase, _, elapsed := rc.at(tick + 1)
+	if phase != "action" || elapsed > 0.2 {
+		t.Errorf("start of a 30-minute action phase: %s %.2f", phase, elapsed)
+	}
+}
