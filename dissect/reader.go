@@ -54,6 +54,7 @@ type Reader struct {
 	Cuts                           []Cut            `json:"cuts,omitempty"`
 	CutObjects                     []CutObject      `json:"cutObjects,omitempty"`
 	MapStates                      []MapState       `json:"mapStates,omitempty"`
+	Views                          []View           `json:"views,omitempty"`
 	Melee                          []MeleeSwing     `json:"melee,omitempty"`
 	Deaths                         []PlayerDeath    `json:"deaths,omitempty"`
 	Rappels                        []Rappel         `json:"rappels,omitempty"`

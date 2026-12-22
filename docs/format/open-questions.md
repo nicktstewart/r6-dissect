@@ -22,8 +22,10 @@ with the context.
 ## Header and players
 
 - `heroname`, `additionaltags` and the `gmsetting` values.
-- The 8-byte field in player-list entries (mask `0x10` through Y11S3, `0x04` in Y11S4), and mask bit `0x20`
+- Whether the 8-byte field in player-list entries (mask `0x10`) holds the view angles through Y11S3 as mask `0x04`
+  does in Y11S4 ([Actions](actions.md#which-camera-or-drone)), and mask bit `0x20`
   ([Players](players.md#player-lists-which-entity-a-player-controls)).
+- The heading of a camera gadget lying on a floor ([Actions](actions.md#which-camera-or-drone)).
 - Whether the scoreboard's player object and the defuser's slot object are the same object (both carry
   `CA8DC027`).
 - A numeric site ID; only the localized site name is known ([Header](header.md#site)).

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -73,6 +74,7 @@ type WorldEntity struct {
 	spawnTick int
 	placer    string
 	placedAt  Vec3 // position when placed (Position ends as the last one)
+	lastTurn  [4]float32 // the last rotation: how a thrown camera sits where it landed
 	yawKnown  bool // a rotation has given the facing; later updates without one keep it
 }
 
@@ -183,6 +185,18 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 		}
 		flags := binary.LittleEndian.Uint16(r.b[i+4:])
 		if flags&movementFlagPosition != movementFlagPosition {
+			// a drone turning on the spot sends its rotation alone
+			if flags&movementFlagRotation == movementFlagRotation && len(e.Samples) > 0 && strings.HasPrefix(e.Type, "drone") {
+				if q, ok := unitQuatAt(r.b, i+6); ok && isUnitish(q[2], q[3]) {
+					if tick := tickAt(i); tick >= 0 {
+						s, t := e.Samples[len(e.Samples)-1], timeOf(tick)
+						s.Tick, s.Phase, s.Clock, s.Time = tick, t.Phase, t.Clock, t.Time
+						s.Yaw = facing(2 * math.Atan2(float64(q[2]), float64(q[3])))
+						e.Samples = append(e.Samples, s)
+						e.yawKnown = true
+					}
+				}
+			}
 			continue
 		}
 		x, y, z := float32At(r.b, i+6), float32At(r.b, i+10), float32At(r.b, i+14)
@@ -208,6 +222,7 @@ func (r *Reader) readEntities(tickAt func(int) int, clock roundClock, characters
 				if e.Rotation == nil {
 					e.Rotation = &q
 				}
+				e.lastTurn = q
 				if isUnitish(q[2], q[3]) {
 					yaw = facing(2 * math.Atan2(float64(q[2]), float64(q[3])))
 					if !e.yawKnown {

@@ -91,7 +91,7 @@ it:
 
 | Bit | Field |
 | --- | --- |
-| `0x04` | 8 bytes, not decoded |
+| `0x04` | `[f32 yaw][f32 pitch]` view angles through a camera or drone ([Actions](actions.md#which-camera-or-drone)) |
 | `0x01` | `[u64 entity]` character slot |
 
 | Bytes after the player ID | Meaning |

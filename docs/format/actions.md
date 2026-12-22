@@ -85,6 +85,44 @@ The HUD also has `~IsReinforcing` (`60A8C6FC`), but only for the recording playe
 read for everyone. `IsInPartyChat` (`91EDF2DC`) and `IsCloseToSurface` (`63236075`, Maverick's reticle) were 0 in
 every round and are not read.
 
+### Which camera or drone
+
+The view model links to a view model of the tool on screen. There is one per tool and team; most exist when the
+recording starts, so their first values are in the prelude, in the same encoding.
+
+```
+1A 10 15 2E DB [u64 tool view model] [u32]                        on the player's view model (0 = none yet)
+op 22/23 on the tool view model: 3E AA D3 0A 08 [u64 entity]      the camera or drone
+op 22/23 on the tool view model: C7 A4 35 5B 04 [u32 kind]        1 map camera, 2 drone, 3 drone put out in the action
+                                                                  phase, 4 Yokai, 5 Black Eye, 6 Evil Eye, 7 bulletproof
+                                                                  camera, 9 Argus, 10 RCE-Ratero, 13 Kludge, 18 Skopos
+```
+
+A map camera is a static object of the map: its spawn record in the prelude has the position and rotation. The
+others are in `entities`. The writes of one tick belong together (the flag comes before the tool).
+
+Where the player turns it is in the controller channel, in their player-list entry: the 8-byte field (mask `0x04`
+from Y11S4) is `[f32 yaw][f32 pitch]`, radians, sent when it changes. It is not read from older builds, whose mask
+differs. Yaw adds to the heading and pitch to the tilt, about the world's vertical, however the camera is mounted:
+
+| Tool | Resting direction |
+| --- | --- |
+| map camera | its +Y axis |
+| gadget camera on a wall | its +Z axis (the last rotation, sent when it lands) |
+| gadget camera on a ceiling | straight down; heading of its -Y axis |
+| gadget camera on a floor | straight up; heading not found, `restGuess` |
+| drones | the heading of the samples, level |
+
+Checked with the pings players placed while looking through a tool (the ping should be in the middle of the view),
+147 Y11S4 rounds: `views` covers every second of `observe`; 168 of 170 pings from map cameras are within 5° (median
+0.9°), all 310 from gadget cameras on walls and ceilings (median 0.2 to 0.4°), and no ping from a drone
+is more than 15° off its heading. A drone's tilt while it drives is not found: 1 ping in 6 is more than 15° above or
+below. The heading of a drone that turns on the spot comes in updates with a rotation and no position. Yokai's tilt
+does not fit (median 24° off). Evil Eye on a floor was seen on 3 placements and a Black Eye on 1, too few to
+find the heading.
+
+`views` lists each stretch: `username`, `tool`, `kind`, `position` (map cameras), `rest` and `look`.
+
 ## Loadout flags
 
 Two booleans of the loadout slot view models, on the [slot object](loadouts.md#loadout-records), are copied to
