@@ -94,3 +94,20 @@ func TestCauseSteps(t *testing.T) {
 		}
 	}
 }
+
+// Downed by a gun and left to bleed out: the death says so, with who and what downed them; a finished one does not.
+func TestBledOutChain(t *testing.T) {
+	ticks := func(s float64) int { return int(s * 200) }
+	shots := []Shot{{Username: "a", WeaponName: "F2", EntityTime: EntityTime{Tick: 998}}, {Username: "c", WeaponName: "MP5", EntityTime: EntityTime{Tick: 999}}}
+	for _, c := range []struct{ end, cause, by, gun string }{{"bledOut", "bled_out", "a", "F2"}, {"finished", "", "", ""}} {
+		h := PlayerHealth{Username: "b", Downs: []HealthDown{{Tick: 1000, End: c.end}}, Events: []HealthEvent{
+			{Type: "damage", Tick: 1000, Lethal: true, Cause: "bullet", By: "a"}, {Type: "down", Tick: 1000}, {Type: "death", Tick: 9000}}}
+		linkDowns(&h, shots, ticks)
+		if d := h.Downs[0]; d.Cause != "bullet" || d.WeaponName != "F2" {
+			t.Errorf("%s: down %+v", c.end, d)
+		}
+		if e := h.Events[2]; e.Cause != c.cause || e.By != c.by || e.WeaponName != c.gun {
+			t.Errorf("%s: death %+v", c.end, e)
+		}
+	}
+}

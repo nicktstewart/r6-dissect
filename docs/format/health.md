@@ -135,6 +135,7 @@ the rules of [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reve
 | `overheal` | 1 HP while above the maximum (the boost decaying), or all that was above it at once |
 | `oryx_dash` | 5 HP to Oryx with nothing else found |
 | `explosive` | explosive damage with no source found |
+| `bled_out` | on a `death` event: the bleed-out progress reached 1 on the ground. `by` and `weaponName` are the player and gun of the down. The kill feed shows it as an ordinary kill with that gun. Bleeding out only happens to a downed player |
 | `revive`, `finka`, `kona`, `doc` | gains: the teammate within 2 m (revive), Finka's boost, a Kóna Station within 2.5 m, else the healer on the team |
 
 For lethal hits `by` is the kill feed's killer. Checked by deducing lethal hits too (`R6_CAUSE_CHECK=1`): `by` equals

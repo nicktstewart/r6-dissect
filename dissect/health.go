@@ -198,6 +198,9 @@ type HealthDown struct {
 	// take the timeline's downer, with DownedByFrom "timeline" (timeline_fill.go).
 	DownedBy     string `json:"downedBy,omitempty"`
 	DownedByFrom string `json:"downedByFrom,omitempty"`
+	// Cause and WeaponName: what downed them, as the damage event's cause, and the gun when it was a bullet.
+	Cause      string `json:"cause,omitempty"`
+	WeaponName string `json:"weaponName,omitempty"`
 	// End: finished (killed while down), bledOut (bleed-out progress reached 1), revived, or roundEnd.
 	End        string  `json:"end"`
 	EndTick    int     `json:"endTick,omitempty"`

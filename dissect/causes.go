@@ -182,6 +182,44 @@ func (r *Reader) deduceHealthCauses() {
 			}
 		}
 	}
+	for hi := range r.Health {
+		linkDowns(&r.Health[hi], shots, ticks)
+	}
+}
+
+// linkDowns gives each down what caused it, and a death by bleeding out its whole chain: cause bled_out, with the player
+// and the gun of the down. The kill feed has it as an ordinary kill with that gun.
+func linkDowns(h *PlayerHealth, shots []Shot, ticks func(float64) int) {
+	for di := range h.Downs {
+		d := &h.Downs[di]
+		var hit, death *HealthEvent
+		for ei := range h.Events {
+			e := &h.Events[ei]
+			switch {
+			case e.Type == "damage" && e.Lethal && e.Tick <= d.Tick && d.Tick-e.Tick <= ticks(0.15):
+				hit = e
+			case e.Type == "death" && e.Tick >= d.Tick && death == nil:
+				death = e
+			}
+		}
+		by := d.DownedBy
+		if hit != nil {
+			d.Cause, d.WeaponName = hit.Cause, hit.WeaponName
+			if hit.By != "" {
+				by = hit.By
+			}
+			if hit.Cause == "bullet" {
+				for _, s := range shots {
+					if s.Username == by && s.Tick >= hit.Tick-ticks(0.5) && s.Tick <= hit.Tick+ticks(duelHitLead) && s.WeaponName != "" {
+						d.WeaponName = s.WeaponName
+					}
+				}
+			}
+		}
+		if d.End == "bledOut" && death != nil {
+			death.Cause, death.By, death.WeaponName = "bled_out", by, d.WeaponName
+		}
+	}
 }
 
 func (r *Reader) damageCause(scene *causeScene, e *HealthEvent, v string, at MovementSample, ok bool, pos Vec3, team map[string]int,
