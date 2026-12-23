@@ -303,8 +303,11 @@ Y11S4:
 | BU-GI (Ram) | an ellipsoid 1.5 m across its path and 0.6 m along it, every 0.4 m of the path; strength 1000000 |
 
 An input with half sizes is a box when its radius is its largest half size (Exothermic: 1.22) and an ellipsoid when
-its radius is the distance to the box's corner (Hard Breach: 0.8382 for half sizes 0.5, 0.5, 0.45). On Kafe the
-game opened round holes for the ellipsoids and a square one for Thermite.
+its radius is the distance to the box's corner (Hard Breach: 0.8382 for half sizes 0.5, 0.5, 0.45). The
+openings of hard breaches are squares with rounded corners all the same: after 254 Hard Breach Charges the nearest later
+hit on the panel is 0.53 m from the charge straight up or sideways and 0.67 m diagonally (a circle would give the same
+distance), which fits `|x/a|^6 + |y/b|^6 = 1`. After 358 Exothermic Charges it is about 1.1 m to each side and above, with
+the corners rounded, and hits go on within 0.25 m of the floor: a low lip of the reinforcement stays.
 
 On a Consulate round, Thermite's cut on the reinforcement and the cuts on the wall behind it share one position
 and, once turned into the world frame, one rotation.

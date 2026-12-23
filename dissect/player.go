@@ -129,10 +129,10 @@ func readPlayer(r *Reader) error {
 			}
 			// Player IDs usually come from the header's playerid properties. In Y11S2+ records the field
 			// read here is [22 C7 A4 35 5B][04][u32 0], and the ID is the [EE D4 45 C8][08][u64] field
-			// further on; it matters when the header lacks players (team 1 of one Y11S2 match). The Y8S2
-			// test fixtures keep the value read before.
+			// further on (Y8S2 to Y11S4); it matters when the header lacks players (one team of a Y8S2, Y9S1
+			// or Y11S2 match).
 			start := r.offset
-			if start+14 > len(r.b) || r.b[start+5] != 4 || r.Header.CodeVersion < Y11S2 {
+			if start+14 > len(r.b) || r.b[start+5] != 4 {
 				if err = r.Skip(5); err != nil {
 					return err
 				}
@@ -154,14 +154,14 @@ func readPlayer(r *Reader) error {
 		log.Debug().Str("warn", "profileID not found, skipping").Send()
 	}
 	p := Player{
-		ID:          unknownId,
-		ProfileID:   profileID,
-		Username:    username,
-		TeamIndex:   teamIndex,
-		Operator:    Operator(op),
-		Spawn:       spawn,
-		DissectID:   id,
-		uiID:        uiID,
+		ID:        unknownId,
+		ProfileID: profileID,
+		Username:  username,
+		TeamIndex: teamIndex,
+		Operator:  Operator(op),
+		Spawn:     spawn,
+		DissectID: id,
+		uiID:      uiID,
 	}
 	// The header names the operator a player ended the prep phase with (Y11S2+). The record
 	// keeps an attacker's operator from before a prep-phase swap, so a header operator wins.

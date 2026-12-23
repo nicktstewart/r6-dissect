@@ -94,10 +94,11 @@ generation, from the reference implementation's measurements and the nine public
 - **V4 and V7** files hold stream tables instead of the prelude + blocks body. The parser reads them
   ([File layout](overview.md#single-stream-form)), so channels and the frame time table work on these files.
 - **Entity records before Y10S3** have a u16 size field ([Entities](entities.md#before-y10s3)). With `-m`, the
-  parser rewrites them into the modern layout and runs the modern decoders. On the nine test replays this gave
-  25 movement tracks (2 to 4 players per round, 22 of them defenders) at walking and running speeds; 3 tracks
-  hold a single sample. Character slots do not name players in these builds, so every track comes from the
-  fallback link (player lists), and tracks do not end at the death (deaths are read from Y11S2 on). `entities`
+  parser rewrites them into the modern layout and runs the modern decoders. All ten players of the nine
+  test replays have a track and a view ([Bodies before Y10S4](players.md#bodies-before-y10s4)). Checked against the
+  kill feed: 52 of 60 victims stop sending positions within 1.2 s of the kill, most within 0.03 s, and the killer
+  looks within 15° of the victim in 36 of 60 kills. Stance is not read (every sample says standing), and tracks are
+  not marked with the death. `entities`
   is left out because the spawn records have another layout (they read as assets 0 to 5). Pings, decals,
   damage, and in the Y9S1 round destruction hits and holes, come out of the modern decoders unchecked.
 - **Timeline**: read from Y9S2 on ([Timeline](timeline.md#y9s2)); not checked on replays.

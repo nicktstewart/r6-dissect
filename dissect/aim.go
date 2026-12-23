@@ -68,7 +68,22 @@ func olderAim(b []byte, start, end int) ([2]float32, bool) {
 			return a, true
 		}
 	}
-	return [2]float32{}, false
+	return earlyAim(b, start, end)
+}
+
+// earlyViewEnd follows the view in Y8S1 and Y8S2 movement updates, which send it once: [02 00][view quaternion] and
+// this, in the first 100 bytes (after the position and the body's heading when the update has them).
+var earlyViewEnd = []byte{0x01, 0xFF, 0xC4, 0x03, 0x42, 0x3C, 0x0F, 0x1A}
+
+func earlyAim(b []byte, start, end int) ([2]float32, bool) {
+	if start < 0 || start >= end {
+		return [2]float32{}, false
+	}
+	k := bytes.Index(b[start:min(end, start+100)], earlyViewEnd)
+	if k < 18 || b[start+k-18] != 2 || b[start+k-17] != 0 {
+		return [2]float32{}, false
+	}
+	return aimOf(b, start+k-16)
 }
 
 // aimOf turns the quaternion at o into the heading and pitch of its +Y axis.

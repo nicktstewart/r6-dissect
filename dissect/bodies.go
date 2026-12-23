@@ -278,6 +278,10 @@ const minCharacterState = 500
 //	07 [u8 seat][u8 team index][u64 player ID]                  without the role
 //
 // Builds before Y10S4 have no controller channel, so no character slots; this names all ten bodies in them.
+//
+// Before Y10S2 the states end differently: a body's first or second large state has the player ID near its start
+// (offset 167 of an attacker's first, 12 to 85 of a defender's second, on nine Y8S1 to Y9S1 rounds). A body is an
+// entity whose first state is over 1,000 bytes; earlyStateOwners reads those.
 func (r *Reader) stateOwners() map[uint64]int {
 	ids := make(map[uint64]int, len(r.Header.Players))
 	for i, p := range r.Header.Players {
@@ -306,6 +310,40 @@ func (r *Reader) stateOwners() map[uint64]int {
 			full := r.b[o-6] < 5 && int(r.b[o-5]) == team && (role == 3 || role == 4)
 			short := o == end-8 && r.b[o-3] == 0x07 && r.b[o-2] < 5 && int(r.b[o-1]) == team
 			if full || short {
+				owner[entity] = player
+				break
+			}
+		}
+	}
+	if len(owner) == 0 {
+		return r.earlyStateOwners(ids)
+	}
+	return owner
+}
+
+const (
+	earlyBodyState = 1000 // bytes of a body's first state before Y10S2; a drone's is 233 to 245
+	earlyIDWithin  = 256  // the player ID starts within this many bytes of the state
+)
+
+// earlyStateOwners is stateOwners before Y10S2: the first player ID near the start of a body's large states.
+func (r *Reader) earlyStateOwners(ids map[uint64]int) map[uint64]int {
+	owner := make(map[uint64]int)
+	body := make(map[uint64]bool)
+	for i := indexFrom(r.b, movementMarker, 12); i >= 0; i = indexFrom(r.b, movementMarker, i+1) {
+		size := int(binary.LittleEndian.Uint32(r.b[i-4:]))
+		entity := binary.LittleEndian.Uint64(r.b[i-12:])
+		if size > 1<<16 || !isEntityID(entity) || i+size > len(r.b) {
+			continue
+		}
+		if _, seen := body[entity]; !seen {
+			body[entity] = size >= earlyBodyState
+		}
+		if _, ok := owner[entity]; ok || !body[entity] || size < earlyBodyState {
+			continue
+		}
+		for o := i + len(movementMarker); o < i+earlyIDWithin && o+8 <= i+size; o++ {
+			if player, ok := ids[binary.LittleEndian.Uint64(r.b[o:])]; ok {
 				owner[entity] = player
 				break
 			}

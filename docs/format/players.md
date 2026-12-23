@@ -184,3 +184,18 @@ character (1,000 bytes or more; a drone's 220 bytes end the same way) ends with 
 
 Checked on Y11S3 rounds, where character slots exist: every body named both ways has the same player. Until 2026-12 the
 parser guessed from player lists here and named 2 to 5 bodies per round, some of them wrongly.
+
+In Y8S1 to Y9S1 (nine rounds) the full states end differently, but still name their player near the start: at byte 167
+of an attacker's first state (about 1,700 to 2,000 bytes), and at byte 12 to 85 of a defender's second (2,300 to 2,800
+bytes; the first, about 1,300, has no ID). An entity whose first state is over 1,000 bytes is a body; a drone's is 233
+to 245.
+
+The view in Y8S1 and Y8S2 is sent once per update, right before a fixed run of bytes:
+
+```
+02 00 [view quaternion: f32 x, y, z, w] 01 FF C4 03 42 3C 0F 1A
+```
+
+**Player IDs.** When the header lacks a team, its players come from their player records. From Y8S2 to Y11S4 the field
+after the profile ID there is empty (`[04][u32 0]`) and the ID is the `[EE D4 45 C8][08][u64]` field after it. Until
+2026-12 builds before Y11S2 read the empty field, so those players shared one wrong ID and most had no track.
