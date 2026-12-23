@@ -40,6 +40,27 @@ func TestToolViews(t *testing.T) {
 	}
 }
 
+// The preparation phase starts with the attackers on their drones: that is only in the prelude.
+func TestOpeningObservation(t *testing.T) {
+	const vm, other = 0xF0000001, 0xF0000002
+	block := func(vm uint64, on byte, tool uint64) []byte {
+		b := tle.AppendUint64([]byte{0x23}, vm)
+		b = append(b, 0xDE, 0xAE, 0xCA, 0x09, 1, 1)
+		b = append(tle.AppendUint32(append(b, 0x22), hudIsObservingPlayer), 1, 0)
+		b = append(tle.AppendUint32(append(b, 0x22), hudIsObservingTool), 1, on)
+		return append(tle.AppendUint64(tle.AppendUint32(append(b, 0x1A), hudObservedTool), tool), 0, 0, 0, 0)
+	}
+	body := append(block(vm, 1, 0xF0000064), block(other, 0, 0)...)
+	b := tle.AppendUint32(nil, uint32(len(body)))
+	b = append(append(b, 0, 0, 0, 0), body...)
+	owners := map[uint64]string{vm: "a", other: "b"}
+	ops := openingObservationIn([]ChannelEntry{{Off: 8, Len: len(body)}}, b, owners)
+	views := (&Reader{}).toolViews(append(ops, hudOp{tick: 50, obj: vm, code: 0x23, hash: hudIsObservingTool, value: []byte{0}}), owners, map[uint64]shownTool{0xF0000064: {71, 2}}, roundClock{})
+	if len(views) != 1 || views[0].Username != "a" || views[0].Tool != 71 || views[0].Start.Tick != 0 || views[0].End == nil || views[0].End.Tick != 50 {
+		t.Fatalf("views = %+v", views)
+	}
+}
+
 func TestRestingDirection(t *testing.T) {
 	h := float32(math.Sqrt(0.5))
 	for _, c := range []struct {

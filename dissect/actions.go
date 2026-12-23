@@ -455,6 +455,55 @@ func (r *Reader) hudOps() []hudOp {
 	return ops
 }
 
+// openingObservation is what each observation view model says when the recording starts, as writes at tick 0: in the
+// preparation phase the attackers are on their drones already, and only changes are sent after that. The prelude has a
+// view model as [23][u64 view model] and its first property, then the others: [22][u32 hash][u8 len][value] and, for
+// links, [1A][u32 hash][u64 view model][u32].
+func (r *Reader) openingObservation(owners map[uint64]string) []hudOp {
+	return openingObservationIn(preludeBlocks(r.b), r.b, owners)
+}
+
+func openingObservationIn(prelude []ChannelEntry, body []byte, owners map[uint64]string) []hudOp {
+	const reach = 400 // bytes: the properties read here are the view model's first ones
+	flags := map[uint32][]byte{}
+	for _, h := range []uint32{hudIsObservingTool, hudIsObservingPlayer} {
+		flags[h] = append(binary.LittleEndian.AppendUint32([]byte{0x22}, h), 1)
+	}
+	link := binary.LittleEndian.AppendUint32([]byte{0x1A}, hudObservedTool)
+	var out []hudOp
+	for _, e := range prelude {
+		b := body[e.Off : e.Off+e.Len]
+		for i := 0; i+9 <= len(b); i++ {
+			if b[i] != 0x23 {
+				continue
+			}
+			vm := binary.LittleEndian.Uint64(b[i+1:])
+			if _, ok := owners[vm]; !ok {
+				continue
+			}
+			w := b[i+9 : min(len(b), i+9+reach)]
+			// up to the next view model
+			for k := 0; k+9 <= len(w); k++ {
+				if w[k] == 0x23 && isEntity(binary.LittleEndian.Uint64(w[k+1:])) {
+					w = w[:k]
+					break
+				}
+			}
+			for h, pattern := range flags {
+				if k := indexFrom(w, pattern, 0); k >= 0 && k+7 <= len(w) {
+					out = append(out, hudOp{obj: vm, code: 0x22, hash: h, value: w[k+6 : k+7]})
+				}
+			}
+			if k := indexFrom(w, link, 0); k >= 0 && k+13 <= len(w) {
+				if ref := binary.LittleEndian.Uint64(w[k+5:]); ref != 0 {
+					out = append(out, hudOp{obj: vm, code: 0x1A, hash: hudObservedTool, ref: ref})
+				}
+			}
+		}
+	}
+	return out
+}
+
 // readObservation lists the stretches each player's observation view model reports looking through a
 // drone or a camera ("observe") or watching another player ("spectate"). Dead players are included.
 func (r *Reader) readObservation(clock roundClock) []PlayerAction {
@@ -462,7 +511,7 @@ func (r *Reader) readObservation(clock roundClock) []PlayerAction {
 	if len(owners) == 0 {
 		return nil
 	}
-	return r.observationActions(r.hudOps(), owners, clock)
+	return r.observationActions(append(r.openingObservation(owners), r.hudOps()...), owners, clock)
 }
 
 // observationActions turns the observation flags in ops (tick order) into actions; owners maps each

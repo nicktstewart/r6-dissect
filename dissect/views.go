@@ -245,7 +245,7 @@ func (r *Reader) readViews(clock roundClock) {
 	if len(owners) == 0 {
 		return
 	}
-	views := r.toolViews(r.hudOps(), owners, r.openingTools(), clock)
+	views := r.toolViews(append(r.openingObservation(owners), r.hudOps()...), owners, r.openingTools(), clock)
 	frames, looks := r.staticFrames(), r.controllerLooks()
 	turned := make(map[uint64][4]float32)
 	for i := range r.Entities {

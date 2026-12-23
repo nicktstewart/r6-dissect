@@ -101,6 +101,11 @@ op 22/23 on the tool view model: C7 A4 35 5B 04 [u32 kind]        1 map camera, 
 A map camera is a static object of the map: its spawn record in the prelude has the position and rotation. The
 others are in `entities`. The writes of one tick belong together (the flag comes before the tool).
 
+When the recording starts the attackers are on their preparation drones already. Only changes are sent after that, so
+the player's own view model has to be read from the prelude too (`[23][u64 view model]`, then `22 B5 9A 8F CF 01 01`).
+Checked against the entity each player observes in the controller channel (r6-rec-reverse H-326), 137 Y11S4 rounds,
+one check every 120 ticks: 65,608 agree, 496 have no view (short, the flag is already 0), none names another tool.
+
 Where the player turns it is in the controller channel, in their player-list entry: the 8-byte field (mask `0x04`
 from Y11S4) is `[f32 yaw][f32 pitch]`, radians, sent when it changes. It is not read from older builds, whose mask
 differs. Yaw adds to the heading and pitch to the tilt, about the world's vertical, however the camera is mounted:

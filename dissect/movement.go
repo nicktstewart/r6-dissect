@@ -106,7 +106,15 @@ func (r *Reader) readMovement() {
 		log.Debug().Msg("movement: no tick blocks")
 		return
 	}
+	// The prelude has no ticks, but bytes in it can look like a tick block's header.
+	preludeEnd := 0
+	for _, e := range preludeBlocks(r.b) {
+		preludeEnd = max(preludeEnd, e.Off+e.Len)
+	}
 	tickAt := func(offset int) int {
+		if offset < preludeEnd {
+			return -1
+		}
 		k := sort.Search(len(blocks), func(i int) bool { return blocks[i].start > offset }) - 1
 		// Blocks found inside a large block come after it; take the innermost one holding offset.
 		for steps := 0; k >= 0 && offset >= blocks[k].end && steps < 64; steps++ {
