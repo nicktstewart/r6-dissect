@@ -59,7 +59,8 @@ Calypso Casino (419965653950) appears in Y11S2 custom games.
 
 ## Y6S1 to Y11S1: containers, entity records and the timeline
 
-The modern decoders start at Y11S2, but parts of the format reach further back. What the parser reads per
+The kill feed rows, deaths, health and loadouts are read from Y10S2 (9124272) on. Character slots name every player's body
+from Y10S4 on; before that `-m` finds only 2 to 5 of the 10 tracks. Parts of the format reach further back. What the parser reads per
 generation, from the reference implementation's measurements and the nine public test replays in
 `dissect/test/data` (Y8S1 and Y8S2 in V7 containers, Y9S1 in a V8 container):
 

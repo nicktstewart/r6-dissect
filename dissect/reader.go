@@ -153,7 +153,7 @@ func NewReader(in io.Reader) (r *Reader, err error) {
 	} else {
 		r.Listen([]byte{0x1E, 0xF1, 0x11, 0xAB}, readY7Time)
 	}
-	if r.Header.CodeVersion >= Y11S2 {
+	if r.Header.CodeVersion >= firstFeedRowCode {
 		r.Listen(feedRowMarker, readY11S2FeedRow)
 	} else {
 		r.Listen(feedRowMarker, readMatchFeedback)
@@ -335,7 +335,7 @@ func (r *Reader) Read() (err error) {
 	r.resolveSubstitutes()      // after the body's player records, which add substitutes
 	r.Header.resolveTeamRoles() // also when fewer than 10 player records were read
 	if !r.readPartial {
-		if r.Header.CodeVersion >= Y11S2 {
+		if r.Header.CodeVersion >= firstFeedRowCode {
 			r.resolveDeaths() // also reads the scoreboard rows
 			r.readLoadouts()
 			r.nameKillWeapons()

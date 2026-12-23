@@ -31,3 +31,6 @@ const (
 	Y11S2_1     int = 9734089
 	Y11S4       int = 10050079 // Y11S4_Alpha05, the first Y11S4 build seen (2026-12-02)
 )
+
+// firstFeedRowCode is the first build whose kill feed rows, health and loadouts are read as in Y11S2.
+const firstFeedRowCode = Y10S2_4

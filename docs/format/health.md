@@ -1,5 +1,9 @@
 # Health, damage and downs
 
+Read from Y10S2 (code 9124272) on, with the kill feed rows, deaths and loadouts: the records are the same as in Y11S2.
+Checked on 38 rounds from Y10S2 to Y11S1: every player's last health agreed with whether they died, and the kills were the same
+as the older feed reader's, plus one it had missed.
+
 Each player has a health component, a replicated object in the game-events channel linked from the player
 object. It gives live health, maximum health, boosts, downs, revives and deaths with exact ticks. It does not say
 who dealt a hit. Y11S2+.
