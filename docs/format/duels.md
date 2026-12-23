@@ -25,7 +25,7 @@ Code: `dissect/duels.go`. JSON: `duels`.
   tick or more after it: within 0.15 s they belong to the kill's duel.
 - **Downs.** A fight is won at the down. The kill of a player on the ground by the enemy who downed them belongs to the
   duel of the down, however much later: a finishing shot, or bleeding out (rare: 1 of 109 downed players who died, after
-  41.9 s). That enemy's shots at them on the ground are no fight.
+  49 s). That enemy's shots at them on the ground are no fight.
 - One shot can hit two players (pellets, or a bullet through someone): it then counts in both duels.
 
 ## Fields

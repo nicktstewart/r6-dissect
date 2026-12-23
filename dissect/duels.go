@@ -429,7 +429,7 @@ func (r *Reader) buildDuels(clock roundClock) {
 	sort.SliceStable(events, func(a, b int) bool { return events[a].tick < events[b].tick })
 
 	// Downs, with the enemy whose hit it was. The fight is won there: the kill that follows, by a finishing shot or by
-	// bleeding out (42 s at the longest), belongs to it, and shots at the player on the ground are no fight.
+	// bleeding out (49 s in the one seen), belongs to it, and shots at the player on the ground are no fight.
 	type downRec struct{ tick, until, by int }
 	downs := map[int][]downRec{}
 	for _, h := range r.Health {
