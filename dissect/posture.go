@@ -27,6 +27,7 @@ type animSchema struct {
 	adsBlend   int // f32 aim-down-sights blend 0..1
 	adsBool    int // u32 aiming down sights
 	gait       int // u32 gait 0 idle … 4 sprint, 5 airborne or dead
+	standing   int // f32 1 standing, 0 crouched, −1 prone, in the older schemas (0: characterStance reads it)
 	// The hit that killed the character, set when the state turns dead (deathHit*).
 	hitDamage, hitSide, hitZone int
 }
@@ -38,6 +39,38 @@ var animSchemas = map[uint32]animSchema{
 		hitDamage: 44, hitSide: 56, hitZone: 60},
 	0x1DA01F18: {hash: 0x1DA01F18, len1: 726, len2: 698, stance: 188, pitch: 232, state: 100, lean: 152, adsBlend: 468, adsBool: 352, gait: 156,
 		hitDamage: 48, hitSide: 60, hitZone: 64},
+}
+
+// olderSchemas are the tables of Y10S2 to Y11S1, found by their length and hash: the stance marker is elsewhere in them
+// or split. Offsets are from r6-rec-reverse's AnimSchemas (H-401, H-453), checked on local rounds of Y10S2 to Y11S1
+// (every field keeps to its few values); Y10S2's own table, which that list lacks, was found by the same values. Where the
+// killing hit sits in them is not known.
+var olderSchemas = []animSchema{
+	{hash: 0x42D554AB, len1: 721, len2: 693, standing: 236, pitch: 216, state: 104, lean: 180, adsBlend: 476, adsBool: 344, gait: 184}, // Y10S4 to Y11S1
+	{hash: 0x33F3D4A0, len1: 709, len2: 681, standing: 240, pitch: 216, state: 100, lean: 132, adsBlend: 460, adsBool: 336, gait: 128}, // Y10S3 to Y10S4, no local round
+	{hash: 0x37D9254C, len1: 705, len2: 677, standing: 240, pitch: 216, state: 96, lean: 172, adsBlend: 476, adsBool: 336, gait: 176},  // Y10S3
+	{hash: 0xD93BBC7D, len1: 698, len2: 670, standing: 240, pitch: 216, state: 92, lean: 192, adsBlend: 468, adsBool: 336, gait: 184},  // Y10S2
+}
+
+// olderBlob is animBlob for olderSchemas.
+func olderBlob(b []byte, start, end int) (int, animSchema) {
+	var key [6]byte
+	for _, sc := range olderSchemas {
+		binary.LittleEndian.PutUint16(key[:], sc.len1)
+		binary.LittleEndian.PutUint32(key[2:], sc.hash)
+		if k := bytes.Index(b[start:end], key[:]); k >= 0 {
+			if h := start + k + 2; h+int(sc.len1) <= end && binary.LittleEndian.Uint16(b[h+4:]) == sc.len2 {
+				return h, sc
+			}
+		}
+	}
+	return -1, animSchema{}
+}
+
+// blobStance reads the posture (characterStance) from a table of olderSchemas.
+func blobStance(b []byte, h int, sc animSchema) (float32, bool) {
+	v := float32At(b, h+sc.standing)
+	return v, v >= -1.01 && v <= 1.01
 }
 
 // postureStates names the movement state values, checked on Y11S3 and Y11S4 rounds (docs/format/entities.md#posture).
@@ -75,7 +108,7 @@ func animBlob(b []byte, start, end int) (int, animSchema) {
 	}
 	k := bytes.Index(b[start:end], stanceMarker)
 	if k < 0 {
-		return -1, animSchema{}
+		return olderBlob(b, start, end)
 	}
 	s := start + k
 	for _, sc := range animSchemas {
@@ -88,7 +121,7 @@ func animBlob(b []byte, start, end int) (int, animSchema) {
 			return h, sc
 		}
 	}
-	return -1, animSchema{}
+	return olderBlob(b, start, end)
 }
 
 // decodePosture reads the posture variables of the table at h (the schema hash).

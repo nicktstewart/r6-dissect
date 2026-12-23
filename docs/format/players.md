@@ -171,3 +171,16 @@ On those rounds the feed's kills then match the scoreboard and the timeline for 
 
 A player who leaves without a substitute keeps their own ID; they have no track or loadout from the round
 they left in.
+
+## Bodies before Y10S4
+
+Builds before Y10S4 have no controller channel, so nothing assigns character slots. The first full update of a
+character (1,000 bytes or more; a drone's 220 bytes end the same way) ends with its player:
+
+```
+[u8 seat 0-4][u8 team index][u32 role: 3 attack, 4 defence][u64 player ID] (0 to 8 bytes)
+07 [u8 seat][u8 team index][u64 player ID]          without the role
+```
+
+Checked on Y11S3 rounds, where character slots exist: every body named both ways has the same player. Until 2026-12 the
+parser guessed from player lists here and named 2 to 5 bodies per round, some of them wrongly.

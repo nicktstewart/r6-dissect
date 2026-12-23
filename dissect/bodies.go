@@ -267,11 +267,83 @@ func controlled(links []bodyLink, tick int) uint64 {
 	return links[k].entity
 }
 
+// minCharacterState tells a character's full state (over 1,000 bytes) from a drone's, which names its
+// player in the same way, is 220.
+const minCharacterState = 500
+
+// stateOwners reads whose character each body is from the bodies' own full states: the first update of a
+// character (and of a drone) ends with
+//
+//	[u8 seat 0-4][u8 team index][u32 role: 3 attack, 4 defence][u64 player ID] (0 to 8 bytes)
+//	07 [u8 seat][u8 team index][u64 player ID]                  without the role
+//
+// Builds before Y10S4 have no controller channel, so no character slots; this names all ten bodies in them.
+func (r *Reader) stateOwners() map[uint64]int {
+	ids := make(map[uint64]int, len(r.Header.Players))
+	for i, p := range r.Header.Players {
+		if p.ID != 0 && p.ReplacedBy == "" {
+			ids[p.ID] = i
+		}
+	}
+	owner := make(map[uint64]int)
+	for i := indexFrom(r.b, movementMarker, 12); i >= 0; i = indexFrom(r.b, movementMarker, i+1) {
+		size := int(binary.LittleEndian.Uint32(r.b[i-4:]))
+		entity := binary.LittleEndian.Uint64(r.b[i-12:])
+		if size < minCharacterState || size > 1<<16 || !isEntityID(entity) || i+size > len(r.b) {
+			continue
+		}
+		if _, ok := owner[entity]; ok {
+			continue
+		}
+		end := i + size
+		for o := end - 8; o >= end-16; o-- {
+			player, ok := ids[binary.LittleEndian.Uint64(r.b[o:])]
+			if !ok {
+				continue
+			}
+			team := r.Header.Players[player].TeamIndex
+			role := binary.LittleEndian.Uint32(r.b[o-4:])
+			full := r.b[o-6] < 5 && int(r.b[o-5]) == team && (role == 3 || role == 4)
+			short := o == end-8 && r.b[o-3] == 0x07 && r.b[o-2] < 5 && int(r.b[o-1]) == team
+			if full || short {
+				owner[entity] = player
+				break
+			}
+		}
+	}
+	return owner
+}
+
+// addStateLinks links the players without a character slot to the body whose state names them. Of several bodies
+// (Skopos' shells) it takes the one that moved most: nothing says when these builds change shells.
+func (r *Reader) addStateLinks(links [][]bodyLink, positions map[uint64]int) {
+	missing := false
+	for i, p := range r.Header.Players {
+		missing = missing || p.ID != 0 && p.ReplacedBy == "" && len(links[i]) == 0
+	}
+	if !missing {
+		return
+	}
+	best := make(map[int]uint64)
+	for entity, player := range r.stateOwners() {
+		if len(links[player]) > 0 {
+			continue
+		}
+		if e, ok := best[player]; !ok || positions[entity] > positions[e] || positions[entity] == positions[e] && entity < e {
+			best[player] = entity
+		}
+	}
+	for player, entity := range best {
+		links[player] = []bodyLink{{0, entity}}
+	}
+}
+
 // linkBodies links players to their bodies. The character slot of the player lists decides when a
 // player has one; players without one fall back to the older heuristic (movementOwners).
 func (r *Reader) linkBodies(positions map[uint64]int) bodies {
 	streamStart := indexFrom(r.b, movementMarker, 0)
 	links := r.bodyLinks(streamStart)
+	r.addStateLinks(links, positions)
 	res := bodies{owner: make(map[uint64]int), control: make(map[int][]bodyLink), listed: make(map[uint64]bool)}
 	claimed := make(map[uint64]int)
 	for playerIndex, ls := range links {

@@ -59,8 +59,22 @@ Calypso Casino (419965653950) appears in Y11S2 custom games.
 
 ## Y6S1 to Y11S1: containers, entity records and the timeline
 
-The kill feed rows, deaths, health and loadouts are read from Y10S2 (9124272) on. Character slots name every player's body
-from Y10S4 on; before that `-m` finds only 2 to 5 of the 10 tracks. Parts of the format reach further back. What the parser reads per
+The kill feed rows, deaths, health and loadouts are read from Y10S2 (9124272) on. Movement, view, posture, shots
+and duels read from Y10S2 on too; what differs there:
+
+- **No controller channel before Y10S4**, so no character slots. Each body's first full update names its player
+  ([Players](players.md#bodies-before-y10s4)).
+- **View (Y10S2, Y10S3):** no `A5F3B2A5` block. The view quaternion is sent twice in a row after the field mask
+  (bits `0x2` and `0x4`).
+- **Posture (Y10S2 to Y11S1):** the animation tables have other hashes and offsets (`olderSchemas` in `posture.go`).
+  Where the killing hit sits in them is not known, so deaths have no `hitZone`.
+- **Lists group (Y10S2):** its list headers have one more byte.
+- Item use (`actions` of throws, deploys, drones) needs the Y11S3 or Y11S4 table.
+
+Checked on 45 rounds of Y10S2 and Y10S3 and 14 of Y11S1: all ten tracks (one player had no body), the killer looks within
+15° of the victim at 81 to 86 % of gun kills (Y11S1: 85 %), 1.8 hits per won duel as in Y11S4.
+
+Parts of the format reach further back. What the parser reads per
 generation, from the reference implementation's measurements and the nine public test replays in
 `dissect/test/data` (Y8S1 and Y8S2 in V7 containers, Y9S1 in a V8 container):
 

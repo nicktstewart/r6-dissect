@@ -175,19 +175,25 @@ func skipTransformGroup(b []byte, p, end int) (int, bool) {
 	return p, p <= end
 }
 
-// skipListsGroup skips a lists group (component 24A9CE56) at p.
-func skipListsGroup(b []byte, p, end int) (int, bool) {
+// Bytes of a list header up to its item count: one more until Y10S2 (r6-rec-reverse H-451 has it for Y9S2).
+const (
+	listHeader      = 4
+	listHeaderOlder = 5
+)
+
+// skipLists skips a lists group (component 24A9CE56) at p.
+func skipLists(b []byte, p, end, header int) (int, bool) {
 	if p >= end {
 		return 0, false
 	}
 	lists := int(b[p])
 	p++
 	for i := 0; i < lists; i++ {
-		if p+4 > end {
+		if p+header > end {
 			return 0, false
 		}
-		cnt := int(b[p+3])
-		p += 4
+		cnt := int(b[p+header-1])
+		p += header
 		for k := 0; k < cnt; k++ {
 			if p+5 > end {
 				return 0, false
@@ -290,6 +296,14 @@ func isWeaponChain(chain []uint32) bool {
 // parseWeaponUpdate reads an update record [start, end) (start at the archetype) of an entity with
 // the weapon chain. ok is false when a group does not frame or the D group does not end the record.
 func parseWeaponUpdate(b []byte, start, end int, chain []uint32) (weaponUpdate, bool) {
+	u, ok := parseWeaponUpdateAs(b, start, end, chain, listHeader)
+	if !ok {
+		u, ok = parseWeaponUpdateAs(b, start, end, chain, listHeaderOlder)
+	}
+	return u, ok
+}
+
+func parseWeaponUpdateAs(b []byte, start, end int, chain []uint32, header int) (weaponUpdate, bool) {
 	u := weaponUpdate{state: -1}
 	if start+5 > end || end > len(b) || binary.LittleEndian.Uint32(b[start:]) != updateArchetype {
 		return u, false
@@ -313,7 +327,7 @@ func parseWeaponUpdate(b []byte, start, end int, chain []uint32) (weaponUpdate, 
 		case weaponAttachComp:
 			p += 12
 		case listsComponent:
-			p, ok = skipListsGroup(b, p, end)
+			p, ok = skipLists(b, p, end, header)
 		case packetComponent:
 			var block, n int
 			block, n, p, ok = packetGroup(b, p, end)

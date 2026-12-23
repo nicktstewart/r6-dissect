@@ -39,7 +39,41 @@ func cameraAim(b []byte, start, end int) ([2]float32, bool) {
 	if o+4+16 > end || binary.LittleEndian.Uint32(b[o:])&cameraMaskRotation == 0 {
 		return [2]float32{}, false
 	}
-	x, y, z, w := float64(float32At(b, o+4)), float64(float32At(b, o+8)), float64(float32At(b, o+12)), float64(float32At(b, o+16))
+	return aimOf(b, o+4)
+}
+
+// olderAim reads the view rotation of builds without cameraMarker (Y10S2 and Y10S3), from the same group of fields:
+//
+//	[u32 mask] [view quaternion, bit 0x2] [the same quaternion again, bit 0x4] [more fields]
+//
+// The second copy (r6-rec-reverse H-451) left the format by Y11S1; two equal unit quaternions after a mask with both
+// bits are found without reading the groups before them.
+func olderAim(b []byte, start, end int) ([2]float32, bool) {
+	if end > len(b) {
+		end = len(b)
+	}
+	for o := start; o+36 <= end; o++ {
+		if b[o]&0x06 != 0x06 || b[o+3] != 0 || b[o+2] > 0x1F {
+			continue
+		}
+		same := true
+		for k := 0; k < 4 && same; k++ {
+			p, q := float32At(b, o+4+4*k), float32At(b, o+20+4*k)
+			same = p >= -1.01 && p <= 1.01 && p-q < 0.001 && q-p < 0.001 // also rejects NaN
+		}
+		if !same {
+			continue
+		}
+		if a, ok := aimOf(b, o+4); ok {
+			return a, true
+		}
+	}
+	return [2]float32{}, false
+}
+
+// aimOf turns the quaternion at o into the heading and pitch of its +Y axis.
+func aimOf(b []byte, o int) ([2]float32, bool) {
+	x, y, z, w := float64(float32At(b, o)), float64(float32At(b, o+4)), float64(float32At(b, o+8)), float64(float32At(b, o+12))
 	if n := x*x + y*y + z*z + w*w; !(n >= 0.98 && n <= 1.02) { // also rejects NaN
 		return [2]float32{}, false
 	}

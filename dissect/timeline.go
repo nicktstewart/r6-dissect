@@ -382,7 +382,11 @@ func (r *Reader) readTimeline() {
 		}
 	}
 	clock := r.newRoundClock(completedPlant(r.readDefuserFrames()))
+	limit := r.tickLimit()
 	for _, ev := range events {
+		if int(ev.Tick) > limit {
+			continue // a record that is not one: a Y10S3 round had a suicide 93 hours in
+		}
 		t := TimelineEvent{Type: timelineTypes[ev.Kind], Tick: int(ev.Tick), actorIdx: -1, targetIdx: -1, raw: ev}
 		t.Seconds = r.tickSeconds3(t.Tick)
 		t.Phase, t.Clock, t.Time = clock.at(t.Tick)
