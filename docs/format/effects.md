@@ -59,6 +59,9 @@ On 167 local Y11S4 rounds (345,086 effects):
 | explosive `blasts` (not stun, smoke, Candela, Airjab, EMP, crossbow) with an `explosion` or `breach` effect within 5 ticks and 0.5 m | 981 / 981 |
 | `explosion` or `breach` effects that are a blast | 34 %; the rest are mostly `Structural Breach` (2,069) and second classes of one gadget |
 
+`8C5FE994` (fire extinguisher) and `D909CD59` (gas pipe) burst at fixed places of each map when shot (r6-rec-reverse
+H-1907); earlier versions called the first "Camera destroyed".
+
 The most frequent unnamed classes: `6A34BA1B` (6.2 % of effects), `6A351582` (4.5 %), `A13E1386`, `F44E75BD` /
 `F44E75BC`, `6A3571B9`, `34E411D9` / `34E411DC`, `6A3518E2`. The `6A35xxxx` family shares its prefix with the weapon
 recoil class `6A351732`.

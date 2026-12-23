@@ -156,7 +156,9 @@ func init() {
 		// standalone hashes
 		0x4D55E0E9: {"Reinforcement placed", "reinforcement", ""},
 		0x077FD31A: {"Reinforcement locked", "reinforcement", ""},
-		0x8C5FE994: {"Camera destroyed", "gadget", ""},
+		// Fixed places of the map that burst when shot (r6-rec-reverse H-1907, 80 and 93 places on 12 maps).
+		0x8C5FE994: {"Fire Extinguisher", "smoke", ""},
+		0xD909CD59: {"Gas Pipe", "explosion", ""},
 		// recexport effectKinds (asset low 32 bits)
 		0x5C924FEE: {"Kawan Hive swarm", "smoke", "Grim"},
 		0x49DADF5D: {"Laser", "gadget", ""},
