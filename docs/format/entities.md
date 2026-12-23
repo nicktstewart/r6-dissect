@@ -144,6 +144,12 @@ The block is sent when the view changes (about half of all updates) and can end 
 last value holds. Validated on 3,110 gun kills: the view heading at the death tick is a median 1.3° off the
 bearing to the victim. The view leads the body's heading by a median 1°.
 
+A body that stands still sends no position, but its updates still carry the view, about 25 times a second. The export
+lists those views in each track's `look`; the samples alone leave the view stale or, interpolated, drifting. Against
+the direction of the first bullet of aimed bursts (1,336 shots, 24 rounds of 4 matches, Y11S4) the error falls from
+13.3 % over 5° to 4.9 %, and its median from 0.9° to 0.6°. Set over a recording of the same round (Club House,
+2026-12-23, game at 90° and 4:3), nine moments where the player stood still fit with nothing left to correct.
+
 ### Stance
 
 The hash `7C2DB2EC` appears twice in a row (`EC B2 2D 7C EC B2 2D 7C`). The f32 60 bytes after the start of the
@@ -165,6 +171,10 @@ Speeds with the posture held confirm it: standing p99 4.8 m/s, crouched 3.6 m/s,
 0.6 m/s.
 
 Eye heights the parser uses: 1.6 m standing, 1.1 m crouched, 0.35 m prone, linear in between.
+
+Measured heights of the camera over the position are lower: 1.47 m standing and 0.94 m crouched (the recording above;
+7 cm off fits clearly worse). Leaning while standing moves it 0.21 m to that side and about 0.07 m down, and tilts it
+7° to 8°. Bullets start about 0.12 m under the camera (6,000 shots): 1.34 m standing, 0.82 m crouched, 0.26 m prone.
 
 ### Posture
 

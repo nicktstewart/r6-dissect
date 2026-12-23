@@ -89,9 +89,45 @@ type PlayerMovement struct {
 	// Lives lists the player's lives in Team Deathmatch (every track there, also with one life).
 	Lives   []MovementLife   `json:"lives,omitempty"`
 	Samples []MovementSample `json:"samples"`
+	// Look is the view where it changed between the samples: seconds (EntityTime.Time), then heading and pitch as in
+	// AimYaw and AimPitch. A body that stands still sends no position, so its turns are only here. The view is sent
+	// about 25 times a second; where it held still before a change, the last moment of the old view is listed too.
+	// Together with the samples' aims, in time order, it can be interpolated.
+	Look [][3]float64 `json:"look,omitempty"`
 	// Postures lists the character's posture each time it changes (posture.go, Y11S3 and Y11S4, with
 	// movement), also while the body does not move; each entry holds until the next one.
 	Postures []PostureChange `json:"postures,omitempty"`
+}
+
+// lookTrack collects PlayerMovement.Look for one track.
+type lookTrack struct {
+	aim        [2]float32
+	seen, sent int // ticks of the last update, and of the last one listed (here or as a sample)
+	at         []lookAt
+}
+
+type lookAt struct {
+	tick int
+	aim  [2]float32
+}
+
+// update takes a character update's view; sampled: the update has a position, so the view is in Samples.
+func (l *lookTrack) update(tick int, aim [2]float32, sampled bool) {
+	if tick < l.seen {
+		return
+	}
+	changed := aim != l.aim
+	if changed && l.seen > l.sent && l.aim != [2]float32{} { // (none yet: a body's first update may lack it)
+		l.at = append(l.at, lookAt{l.seen, l.aim})
+		l.sent = l.seen
+	}
+	if changed && !sampled {
+		l.at = append(l.at, lookAt{tick, aim})
+	}
+	if changed || sampled {
+		l.sent = tick
+	}
+	l.aim, l.seen = aim, tick
 }
 
 type tickBlock struct {
@@ -161,6 +197,7 @@ func (r *Reader) readMovement() {
 	}
 	aimSamples := os.Getenv("R6_AIM_SAMPLES") == "1"
 	views := make(map[string][]viewSample, len(owners))
+	looks := make(map[*PlayerMovement]*lookTrack, len(owners))
 	for i := indexFrom(r.b, movementMarker, 12); i >= 0; i = indexFrom(r.b, movementMarker, i+1) {
 		entity := binary.LittleEndian.Uint64(r.b[i-12:])
 		playerIndex, ok := owners[entity]
@@ -231,6 +268,7 @@ func (r *Reader) readMovement() {
 				if tick := tickAt(i); tick >= 0 {
 					s := track.Samples[len(track.Samples)-1]
 					views[track.Username] = append(views[track.Username], viewSample{tick, Vec3{s.X, s.Y, s.Z}, aim[entity][0], aim[entity][1], stance[entity]})
+					looks[track].update(tick, aim[entity], false)
 				}
 			}
 			// R6_AIM_SAMPLES=1 (research): also sample updates that only turn the body or head, at the
@@ -271,7 +309,9 @@ func (r *Reader) readMovement() {
 				track.Bodies = multiBodies(control)
 			}
 			tracks[key] = track
+			looks[track] = &lookTrack{aim: aim[entity], seen: tick, sent: tick}
 		}
+		looks[track].update(tick, aim[entity], true)
 		phase, timer, elapsed := clock.at(tick)
 		sample := MovementSample{
 			Tick: tick, Phase: phase, Clock: timer, Time: elapsed, X: x, Y: y, Z: z, Yaw: yaw[entity],
@@ -292,6 +332,7 @@ func (r *Reader) readMovement() {
 		r.trimAfterDeath(tracks)
 	}
 	attachPostures(tracks, postures, clock)
+	attachLooks(looks, clock)
 	r.Movement = make([]PlayerMovement, 0, len(tracks))
 	for _, player := range r.Header.Players {
 		for _, track := range tracks {
@@ -490,6 +531,20 @@ func (r *Reader) trimAfterDeath(tracks map[uint64]*PlayerMovement) {
 		}
 		if k >= 0 {
 			track.Samples = track.Samples[:k]
+		}
+	}
+}
+
+// attachLooks writes each track's views between samples, up to the death that ended the track.
+func attachLooks(looks map[*PlayerMovement]*lookTrack, clock roundClock) {
+	keep := os.Getenv("R6_KEEP_AFTER_DEATH") == "1"
+	for track, l := range looks {
+		for _, a := range l.at {
+			if !keep && track.DeathTick > 0 && a.tick > track.DeathTick {
+				break
+			}
+			_, _, elapsed := clock.at(a.tick)
+			track.Look = append(track.Look, [3]float64{elapsed, round2(float64(a.aim[0])), round2(float64(a.aim[1]))})
 		}
 	}
 }

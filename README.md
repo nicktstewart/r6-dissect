@@ -50,7 +50,7 @@ parser can link from Y8S1 to Y9S1 (unchecked against the game; see [season chang
 
 | Field | Contents |
 | --- | --- |
-| `movement` | Per player: position, facing, camera aim (yaw, pitch), stance (standing, crouched, prone) on every update, the exact death tick. `postures`: changes of state, gait, lean and aiming down sights (Y11S3+). Skopos follows whichever shell she controls. In Team Deathmatch a track follows every life (`lives`, `life` on each sample). |
+| `movement` | Per player: position, facing, camera aim (yaw, pitch), stance (standing, crouched, prone) on every update, the exact death tick. `look`: where the view changed while the body stood still. `postures`: changes of state, gait, lean and aiming down sights (Y11S3+). Skopos follows whichever shell she controls. In Team Deathmatch a track follows every life (`lives`, `life` on each sample). |
 | `deaths` | Exact death tick per player, from the kill-feed row, scoreboard and team status; `seconds` from the replay's frame time table; the killing hit's damage class, side and body zone (Y11S3+). Every death of a Team Deathmatch round, with killer and life. |
 | `matchFeedback` | Kill feed read from its records: killer, victim, headshot, team kills, weapon hash and name, the loadout slot it came from, exact tick and clock. Plants and disables rebuilt from the replay. |
 | `scoreboard` | Per player: kills, deaths, assists, plants, score, totals before and after the round, score change ticks. |
