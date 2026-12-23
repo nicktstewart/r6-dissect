@@ -77,7 +77,7 @@ func TestDuelBleedOut(t *testing.T) {
 func TestCauseSteps(t *testing.T) {
 	ticks := func(s float64) int { return int(s * 200) }
 	jets := []HealthEvent{{Type: "damage", Tick: 100, Amount: 12}, {Type: "damage", Tick: 150, Amount: 12}, {Type: "damage", Tick: 200, Amount: 4, Lethal: true}}
-	poison := []HealthEvent{{Type: "damage", Tick: 100, Amount: 3, Cause: "gu", By: "lesion"}, {Type: "damage", Tick: 580, Amount: 12}}
+	poison := []HealthEvent{{Type: "damage", Tick: 100, Amount: 3, Cause: "gu", By: "lesion"}, {Type: "damage", Tick: 500, Amount: 12}}
 	lone := []HealthEvent{{Type: "damage", Tick: 100, Amount: 12}}
 	for _, c := range []struct {
 		events []HealthEvent

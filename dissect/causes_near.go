@@ -1,21 +1,29 @@
 package dissect
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // Causes that need more than a gadget's own radius: traps that are gone when they hurt, poison and fire that hurt
 // step by step, and the end of extra health (docs/format/health.md#causes). Measured on 64 rounds of Y11S4, the gas
 // pipe's jets beside a recording.
 
 const (
-	gasPipeStep     = 12 // damage of a gas pipe's jets each quarter second, and of a Gu Mine's poison every 2.4 s
+	gasPipeStep     = 12 // damage of a gas pipe's jets each quarter second, and of a Gu Mine's poison every 2 s
 	fxRazorbloom    = "7C5B714E"
 	fxEvilEyeLaser  = "5314019A"
 	fxShock         = "24C90029" // on a player hit by a camera's or drone's laser: Evil Eye, Shock Drone, Argus Camera
 	fxTripLaser     = "29D02DBB" // on a player who crosses a T.R.I.P. laser
+	fxSpikes        = "02133F8E" // on a player hurt by barbed wire or Trax Stingers
+	fxAirjab        = "68CD1D11" // on a player an Airjab or Oryx's dash throws off balance
+	fxBurnt         = "4217A544" // on a player hurt by fire, and the next
+	fxBurntToo      = "28273544"
+	fxDroneUse      = "094F632C" // an attacker uses a gadget; Twitch: her drone fires
+	fxFire          = "09CC27C9"
 	fxHullCharge    = "CD0BB23A" // Blackbeard running someone down with his H.U.L.L. shield
 	gonneProjectile = "52EDBB2D" // the GONNE-6's round
-	poisonFirstStep = 1.7 // seconds between two steps of a Gu Mine's poison, at least and at most
-	poisonLastStep  = 3.0
+	poisonStep      = 2.0 // seconds between two steps of a Gu Mine's poison
 	fallHurts       = 4.5 // metres; the shortest drop seen to hurt is 5.2 (positions are sampled)
 )
 
@@ -139,6 +147,49 @@ func (c *causeScene) deduce() (cause, by string) {
 			}
 		}
 	}
+	// What the game shows on whom it hurts tells the kind: spikes, fire, an Airjab.
+	for _, fx := range c.r.VisualEffects {
+		if fx.Player != c.victim || absInt(e.Tick-fx.Tick) > c.ticks(0.1) {
+			continue
+		}
+		switch {
+		case fx.Class == fxSpikes && (e.Amount == 5 || e.Lethal && e.Amount < 5):
+			if by, ok := c.nearest(8, func(x *WorldEntity) bool { return x.Type == "Barbed Wire" && c.foe(c.ownerOf(x)) }); ok {
+				return "barbed_wire", by
+			}
+			return "barbed_wire", c.wire()
+		case fx.Class == fxAirjab && e.Amount == 5:
+			if c.operator[c.victim] == "Oryx" { // his own dash through a wall does the same
+				return "oryx_dash", c.victim
+			}
+			if by := c.enemy("Nomad"); by != "" {
+				return "Airjab Launcher", by
+			}
+			return "oryx_dash", c.enemy("Oryx")
+		case (fx.Class == fxBurnt || fx.Class == fxBurntToo) && (e.Amount == gasPipeStep || e.Amount == 14 || e.Lethal && e.Amount < 14):
+			if by, ok := c.flames(); ok {
+				return "fire", by
+			}
+			if by, ok := c.lance(); ok {
+				return "fire", by
+			}
+			return "fire", ""
+		}
+	}
+	// A Shock Drone's hit without the victim's effect: the drone fires (its owner's effect) and is within reach.
+	if t := c.enemy("Twitch"); t != "" && e.Amount == 5 && e.HitDamage == "" {
+		for _, fx := range c.r.VisualEffects {
+			if fx.Class != fxDroneUse || fx.Player != t || absInt(e.Tick-fx.Tick) > c.ticks(0.15) {
+				continue
+			}
+			if _, ok := c.nearest(12, func(x *WorldEntity) bool {
+				_, there := c.entityAt(x, e.Tick)
+				return there && c.ownerOf(x) == t && strings.HasPrefix(x.Type, "drone")
+			}); ok {
+				return "shock_drone", t
+			}
+		}
+	}
 	if by, ok := c.nearest(3, func(x *WorldEntity) bool { return x.Asset == gonneProjectile && c.foe(c.ownerOf(x)) && c.gone(x, 0.15) }); ok {
 		return "GONNE-6", by
 	}
@@ -153,7 +204,7 @@ func (c *causeScene) deduce() (cause, by string) {
 		if by, ok := c.nearest(2.5, func(x *WorldEntity) bool {
 			owner := c.ownerOf(x)
 			age := e.Tick - x.Placed.Tick
-			return owner != "" && c.foe(owner) && (x.Kind == 110 || x.Kind == 114 || x.Kind == 142 || x.Kind == 146) && age >= -c.ticks(0.1) && age <= c.ticks(2)
+			return owner != "" && c.foe(owner) && (x.Kind == 110 || x.Kind == 114 || x.Kind == 142 || x.Kind == 146) && age >= -c.ticks(0.1) && (age <= c.ticks(2) || c.flies(x))
 		}); ok {
 			return "thrown_gadget", by
 		}
@@ -291,6 +342,15 @@ func (c *causeScene) thrower() string {
 	return by
 }
 
+// apart is the seconds between two events: by the round's clock, which stays right where the recording's tick rate
+// falls from 240 to 30 within a round, or by ticks when the phase changed between them.
+func (c *causeScene) apart(a, b *HealthEvent) float64 {
+	if a.Phase == b.Phase && a.Clock > 0 && b.Clock > 0 {
+		return math.Abs(a.Clock - b.Clock)
+	}
+	return float64(b.Tick-a.Tick) / float64(max(1, c.ticks(1)))
+}
+
 // steps recognises damage by its rhythm: a Gu Mine's poison and standing in fire.
 func (c *causeScene) steps() (cause, by string) {
 	e := &c.events[c.index]
@@ -301,20 +361,22 @@ func (c *causeScene) steps() (cause, by string) {
 		if p.Type != "damage" {
 			continue
 		}
-		dt := e.Tick - p.Tick
-		if p.Cause == "evil_eye" && e.Amount == 5 && e.HitZone != 17 && dt <= c.ticks(5) {
-			return "evil_eye", p.By
-		}
-		if p.Cause == "phone" && (e.Amount == gasPipeStep || e.Amount == 14 || e.Lethal && e.Amount < 14) && dt <= c.ticks(5.5) {
-			return "fire", p.By // the phone burns for five seconds
-		}
-		if dt > c.ticks(poisonLastStep) {
+		gap := c.apart(p, e)
+		if gap > 6.2 {
 			break
 		}
-		if p.Cause == "gu" && e.Amount <= gasPipeStep && (dt >= c.ticks(poisonFirstStep) || dt <= c.ticks(0.1)) {
-			return "gu", p.By
+		if p.Cause == "evil_eye" && e.Amount == 5 && e.HitZone != 17 && gap <= 5 {
+			return "evil_eye", p.By
 		}
-		if p.Cause == "fire" && same(p, e) && e.Amount <= p.Amount && dt <= c.ticks(0.5) {
+		if p.Cause == "gu" && e.Amount <= gasPipeStep {
+			if off := math.Abs(gap - poisonStep*math.Round(gap/poisonStep)); off <= 0.12 { // also after a step that did nothing
+				return "gu", p.By
+			}
+		}
+		if p.Cause == "phone" && (e.Amount == gasPipeStep || e.Amount == 14 || e.Lethal && e.Amount < 14) && gap <= 5.5 {
+			return "fire", p.By // the phone burns for five seconds
+		}
+		if p.Cause == "fire" && same(p, e) && e.Amount <= p.Amount && gap <= 0.5 {
 			return "fire", p.By
 		}
 	}
@@ -326,15 +388,22 @@ func (c *causeScene) steps() (cause, by string) {
 		if n.Type != "damage" {
 			continue
 		}
-		if dt := n.Tick - e.Tick; dt >= c.ticks(0.15) && dt <= c.ticks(0.5) && same(e, n) && n.Amount <= e.Amount {
+		if gap := c.apart(e, n); gap >= 0.1 && gap <= 0.5 && same(e, n) && n.Amount <= e.Amount {
 			return "fire", c.fireBy()
 		}
 		break
 	}
-	// One step alone: beside a lance of Noor's or a gas pipe that burns.
-	if by, ok := c.nearest(3, func(x *WorldEntity) bool {
-		return x.Operator == "Noor" && x.Kind == 114 && x.Placed.Tick <= e.Tick && x.Placed.Tick >= e.Tick-c.ticks(12)
+	// One step alone: in the flames, beside Dokkaebi's burning phone, a lance of Noor's or a gas pipe that burns.
+	if by, ok := c.flames(); ok {
+		return "fire", by
+	}
+	if by, ok := c.nearest(2, func(x *WorldEntity) bool {
+		_, there := c.entityAt(x, e.Tick)
+		return there && x.Operator == "Dokkaebi" && x.Kind == 122
 	}); ok {
+		return "fire", by
+	}
+	if by, ok := c.lance(); ok {
 		return "fire", by
 	}
 	if _, ok := c.nearest(4.5, func(x *WorldEntity) bool {
@@ -343,6 +412,79 @@ func (c *causeScene) steps() (cause, by string) {
 		return "fire", ""
 	}
 	return "", ""
+}
+
+// lance is a lance of Noor's beside the victim, fired in the 12 seconds before (longer ago it has burnt out).
+func (c *causeScene) lance() (string, bool) {
+	t := c.events[c.index].Tick
+	return c.nearest(3, func(x *WorldEntity) bool {
+		return x.Operator == "Noor" && x.Kind == 114 && x.Placed.Tick <= t && (x.Placed.Tick >= t-c.ticks(12) || x.Removed != nil && x.Removed.Tick >= t && x.Placed.Tick >= t-c.ticks(25))
+	})
+}
+
+// wire is whose barbed wire the victim stepped in last, by its effects within 8 m.
+func (c *causeScene) wire() string {
+	t, best, by := c.events[c.index].Tick, float32(8), ""
+	for _, fx := range c.r.VisualEffects {
+		if fx.Name != "Barbed Wire" || fx.Player == "" || !c.foe(fx.Player) || fx.Position == nil || fx.Tick > t+c.ticks(0.1) {
+			continue
+		}
+		if d := length(sub(*fx.Position, c.pos)); d < best {
+			best, by = d, fx.Player
+		}
+	}
+	return by
+}
+
+// flies tells whether an entity moves through the air now: a grenade held for a while is placed long before it hits.
+func (c *causeScene) flies(x *WorldEntity) bool {
+	t := c.events[c.index].Tick
+	a, was := c.entityAt(x, t-c.ticks(0.2))
+	b, is := c.entityAt(x, t+c.ticks(0.1))
+	return was && is && length(sub(a, b)) > 1
+}
+
+// flames tells whether the victim stands in a fire that burns now: within 1.5 m of a point it has spread to.
+func (c *causeScene) flames() (by string, ok bool) {
+	t := c.events[c.index].Tick
+	for _, fx := range c.r.VisualEffects {
+		if fx.Class != fxFire || fx.Position == nil || fx.Tick > t || fx.End != 0 && fx.End < t {
+			continue
+		}
+		in := length(sub(*fx.Position, c.pos)) < 1.5
+		for _, p := range fx.Points {
+			in = in || p.Tick <= t && length(sub(p.Position, c.pos)) < 1.5
+		}
+		if !in {
+			continue
+		}
+		if fx.Player != "" {
+			return fx.Player, true
+		}
+		for k := range c.r.Entities { // what was fired or set down where the fire began
+			x := &c.r.Entities[k]
+			if x.Position != nil && x.Kind == 122 && absInt(x.Placed.Tick-fx.Tick) <= c.ticks(0.5) && length(sub(*x.Position, *fx.Position)) < 1.5 {
+				return c.ownerOf(x), true
+			}
+		}
+		return "", true
+	}
+	return "", false
+}
+
+// blindShot is the enemy who fires a gun now whose line, walls and floors aside, passes the victim: a hit through
+// a surface can come without the victim's table describing it.
+func (c *causeScene) blindShot(at MovementSample) string {
+	t, by, best := c.events[c.index].Tick, "", float32(math.Inf(1))
+	for _, s := range c.r.Shots {
+		if s.Origin == nil || s.Direction == nil || !c.foe(s.Username) || WeaponClass(s.WeaponName) == "" || t-s.Tick > c.ticks(0.15) || s.Tick-t > c.ticks(0.05) {
+			continue
+		}
+		if miss, along, ok := duelPass(*s.Origin, *s.Direction, at); ok && along < 12 && duelReach(miss/2, along, at) && miss < best {
+			by, best = s.Username, miss
+		}
+	}
+	return by
 }
 
 // fireBy is whose fire burns within 6 m: the owner of the canister that went off, when the replay names one.

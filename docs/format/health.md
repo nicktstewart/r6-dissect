@@ -78,6 +78,10 @@ Details:
 
 ## Respawns (Team Deathmatch)
 
+A player who joins during the round takes over the slot of one who left. The player object keeps the first name; its health
+link is cleared (0) and then, up to 35 s before the newcomer's first body, names the newcomer's health component
+(`joinedPlayers`). Before, their damage was filed under the player who left.
+
 The health component belongs to the player, not the body, so it runs through every life. After a death it does
 not go straight back to healthy:
 
@@ -127,11 +131,14 @@ the rules of [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reve
 | a blast's gadget (`Frag Grenade`, `Nitro Cell`, `Impact Grenade`, …) | a damaging blast within 6 m, 0.05 s before to 0.3 s after; `by` the blast's player |
 | `gas`, `fire`, `barbed_wire`, `gu`, `trax`, `surya_gate`, `evil_eye` | an enemy gadget or cloud in the world at the time, within its radius, dealing its step damage (15; 12 or 14; 5; 3; 15; 30; 5) |
 | `fall` | a blast's side with no body zone (or no details, in seasons without them), after a drop of 4.5 m or more in 1.2 s. The four seen: 5.2 m took 1, 5.4 m 7, 5.5 m 13, 6.0 m 27 |
-| `gu` (poison) | a Gu Mine that went off within 1.5 m, then its steps of up to 12 each 1.7 to 3 s |
-| `fire` (steps) | 12 or 14 repeated every 0.15 to 0.5 s. 12 is a gas pipe's jet, seen beside a recording; it has no owner. The last step takes the health that was left. One step alone counts beside a lance of Noor's, a gas pipe about to go, or in the 5.5 s after Dokkaebi's phone went off. Fire and gas also hurt their owner's side |
+| `gu` (poison) | a Gu Mine that went off within 1.5 m, then its steps of up to 12, exactly 2.0 s apart by the round's clock (now and then one does nothing) |
+| `fire` (steps) | 12 or 14 repeated every 0.1 to 0.5 s. 12 is a gas pipe's jet, seen beside a recording; it has no owner. The last step takes the health that was left. One step alone counts within 1.5 m of a point a fire has spread to, with effect `4217A544` or `28273544` on the victim, beside Dokkaebi's burning phone, a lance of Noor's, a gas pipe about to go, or in the 5.5 s after Dokkaebi's phone went off. Fire and gas also hurt their owner's side |
 | `entry_denial_device`, `welcome_mat` | Kapkan's trap gone within 0.15 s and 3 m; Frost's mat within 1.2 m of a lethal hit |
-| `thrown_gadget` | 5 HP: the gadget itself hit the player. Zone 17 with an enemy's throw in the 2 s or a launcher's shot in the 1 s before, or any zone with an enemy's gadget that left their hands in the 2 s before within 2.5 m. By the wikis it is 5 for every throwable, and nothing to teammates since Y6S3 |
-| `evil_eye`, `shock_drone`, `argus_camera` | 5 HP with the effect `24C90029` on the victim: a laser of Maestro (with his own beam effect `5314019A` in the 2 s before), Twitch's drone, or Zero's camera, by who is on the other side; a Shock Drone with no Twitch there is Mozzie's |
+| `thrown_gadget` | 5 HP: the gadget itself hit the player. Zone 17 with an enemy's throw in the 2 s or a launcher's shot in the 1 s before, or any zone with an enemy's gadget that left their hands in the 2 s before, or flies now (a grenade held for a while), within 2.5 m. By the wikis it is 5 for every throwable, and nothing to teammates since Y6S3 |
+| `evil_eye`, `shock_drone`, `argus_camera` | 5 HP with the effect `24C90029` on the victim: a laser of Maestro (with his own beam effect `5314019A` in the 2 s before), Twitch's drone, or Zero's camera, by who is on the other side; a Shock Drone with no Twitch there is Mozzie's. Also without that effect, when Twitch's drone within 12 m fires (effect `094F632C`) |
+| `barbed_wire`, by effect | 5 HP with effect `02133F8E` on the victim: spikes, the wire of whoever's is nearest |
+| `Airjab Launcher` | also 5 HP with effect `68CD1D11` on the victim: thrown off balance by Nomad's Airjab (on Oryx, or with an Oryx and no Nomad on the other side: `oryx_dash`) |
+| `bullet` (through a surface) | more than 12 HP with nothing in the table, as an enemy's gun fires on a line that passes the victim, walls and floors aside |
 | `trip_laser` | effect `29D02DBB` on the victim: Denari's T.R.I.P. lasers (20, and 22 from Y11S4) |
 | `hull_charge` | 20 HP with effect `CD0BB23A` within 3 m: Blackbeard running into them with his shield |
 | `BU-GI Auto Breacher` | 5 HP of the explosive class, zone 8, no blast side, every half second: Ram's breacher within 8 m, or thrown in the 2 s before. It hurts both sides |
@@ -173,8 +180,12 @@ disagrees with the feed for 7, and `by` for 14 of 1,183 gun kills.
 
 On 63 Y11S4 rounds, damage left as `explosive` or with no cause went from 96 events to 6 with the rules for falls, traps,
 poison and fire (2026-12-23). They were written on those rounds. With the lasers, breacher, launcher and lone-fire
-rules, 3 of about 2,840 damage events of 133 local rounds are left, and 10 of about 15,200 of 700 pro rounds (Y11S2 and
-Y11S3).
+rules, and then every case left looked at one by one, all 15,178 damage events of 700 pro rounds (Y11S2 and Y11S3) and
+4,033 of 4,034 of 136 local rounds have a cause; the last is a Team Deathmatch death at full health with no killer and a
+respawn 2.4 s later (most likely a change of operator). About 1 in 750 gun hits has no shooter found.
+
+Times between events are taken from the round's clock where the phase is the same, other windows from the tick rate in the
+two seconds to either side: a recording's rate can fall from 240 to 30 ticks a second within a round.
 
 Damage per hit has one dominant value per weapon (for example M4 44, MP5 27, Vector 23, TCSG12 75), with lower
 values for limbs and range falloff.

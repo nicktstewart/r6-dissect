@@ -62,18 +62,95 @@ type healthRecord struct {
 
 func (h healthRecord) get(hash uint32) (float64, bool) { v, ok := h.props[hash]; return v, ok }
 
+// joinTicks is how far a newcomer's health link can come before their first body: they still load and pick (about 35 s).
+const joinTicks = 8000
+
+// joinedPlayer is a player who took over a slot during the round.
+type joinedPlayer struct {
+	name string
+	team int
+	tick int // their first body
+}
+
+type joinedPlayers struct {
+	list []joinedPlayer
+	team map[string]int
+	last map[string]int // the last tick a player's slot named a body
+}
+
+// joinedPlayers lists the header players no player object is named after: they joined during the round (Team
+// Deathmatch fills the place of a player who left). The object they take over keeps the first player's name; its
+// health link is cleared, and then names the newcomer's health.
+func (r *Reader) joinedPlayers(names map[uint64]string) joinedPlayers {
+	named := make(map[string]bool, len(names))
+	for _, n := range names {
+		named[n] = true
+	}
+	j := joinedPlayers{team: make(map[string]int), last: make(map[string]int)}
+	fresh := false
+	for _, p := range r.Header.Players {
+		j.team[p.Username] = p.TeamIndex
+		fresh = fresh || !named[p.Username] && p.ID != 0 && p.ReplacedBy == ""
+	}
+	if !fresh || r.Header.MatchType != TeamDeathmatch {
+		return j
+	}
+	for i, links := range r.bodyLinks(indexFrom(r.b, movementMarker, 0)) {
+		first, last := -1, -1
+		for _, l := range links {
+			if l.entity != 0 {
+				if first < 0 {
+					first = l.tick
+				}
+				last = l.tick
+			}
+		}
+		p := r.Header.Players[i]
+		j.last[p.Username] = last
+		if first > 0 && !named[p.Username] {
+			j.list = append(j.list, joinedPlayer{p.Username, p.TeamIndex, first})
+		}
+	}
+	return j
+}
+
+// holder is who holds a named slot at tick: the player it is named after, or the one who took it over since. A health
+// link comes with the newcomer's first body. "": somebody who is not in the header (they left again).
+func (j joinedPlayers) holder(name string, tick int) string {
+	best, bestD, taken := name, 0, false
+	for _, p := range j.list {
+		if p.team != j.team[name] || tick <= j.last[name] {
+			continue
+		}
+		taken = true
+		if d := absInt(p.tick - tick); d <= joinTicks && (best == name || d < bestD) {
+			best, bestD = p.name, d
+		}
+	}
+	if taken && best == name {
+		return ""
+	}
+	return best
+}
+
 // readHealthRecords returns each player's health component updates in file order, keyed by username.
 func (r *Reader) readHealthRecords() map[string][]healthRecord {
 	b := r.b
 	names := playerObjectNames(b)
 	owner := make(map[uint64]string)
+	joined := r.joinedPlayers(names)
 	for i := indexFrom(b, healthLink, 9); i >= 0; i = indexFrom(b, healthLink, i+1) {
 		if b[i-9] != 0x1B || i+12 > len(b) {
 			continue
 		}
 		health := binary.LittleEndian.Uint64(b[i+4:])
-		if name, ok := names[binary.LittleEndian.Uint64(b[i-8:])]; ok && isEntity(health) {
-			owner[health] = name
+		if !isEntity(health) || owner[health] != "" {
+			continue
+		}
+		if name, ok := names[binary.LittleEndian.Uint64(b[i-8:])]; ok {
+			if name = joined.holder(name, tickBefore(b, i)); name != "" {
+				owner[health] = name
+			}
 		}
 	}
 	streamStart := indexFrom(b, movementMarker, 0)

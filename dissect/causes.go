@@ -45,8 +45,10 @@ func (r *Reader) deduceHealthCauses() {
 	if len(r.Health) == 0 {
 		return
 	}
-	tps := r.tickRate()
+	whole := r.tickRate()
+	tps := whole // while an event is looked at: the rate around it
 	ticks := func(s float64) int { return int(math.Round(s * tps)) }
+	rateAt := r.tickRateAround(whole)
 	team := map[string]int{}
 	operator := map[string]string{}
 	for _, p := range r.Header.Players {
@@ -138,6 +140,7 @@ func (r *Reader) deduceHealthCauses() {
 		v := h.Username
 		for ei := range h.Events {
 			e := &h.Events[ei]
+			tps = rateAt(e.Tick)
 			at, ok := moves.at(v, e.Tick)
 			if !ok {
 				at, ok = moves.at(v, e.Tick+ticks(0.5))
@@ -394,6 +397,10 @@ func (r *Reader) damageCause(scene *causeScene, e *HealthEvent, v string, at Mov
 	}
 	if e.HitDamage == "" {
 		if by := scene.killerShot(); by != "" {
+			e.Cause, e.By = "bullet", by
+			return
+		}
+		if by := scene.blindShot(at); by != "" && e.Amount > gasPipeStep {
 			e.Cause, e.By = "bullet", by
 			return
 		}

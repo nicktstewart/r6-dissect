@@ -381,6 +381,42 @@ func (r *Reader) attributeHits() {
 	}
 }
 
+// tickRateAround gives the ticks per second around a tick, from the players' samples in the two seconds to either side: a
+// recording's rate can change several times within a round. `whole` where there are too few.
+func (r *Reader) tickRateAround(whole float64) func(int) float64 {
+	at := make(map[int]float64)
+	for _, m := range r.Movement {
+		for _, s := range m.Samples {
+			at[s.Tick] = s.Time
+		}
+	}
+	list := make([]int, 0, len(at))
+	for t := range at {
+		list = append(list, t)
+	}
+	sort.Ints(list)
+	return func(tick int) float64 {
+		k := sort.SearchInts(list, tick)
+		if k >= len(list) {
+			k = len(list) - 1
+		}
+		if k < 0 {
+			return whole
+		}
+		lo, hi, mid := k, k, at[list[k]]
+		for lo > 0 && mid-at[list[lo-1]] <= 2 {
+			lo--
+		}
+		for hi < len(list)-1 && at[list[hi+1]]-mid <= 2 {
+			hi++
+		}
+		if dt := at[list[hi]] - at[list[lo]]; dt > 0.5 {
+			return float64(list[hi]-list[lo]) / dt
+		}
+		return whole
+	}
+}
+
 // tickRate is ticks per second of round time, from the destruction hits' times (default 32).
 func (r *Reader) tickRate() float64 {
 	// A player's track is there in every round and spans most of it; hits may be few or none.
