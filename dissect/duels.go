@@ -96,6 +96,53 @@ const (
 
 type duelMoves map[string][]MovementSample
 
+// duelTrack is a player's samples together with the updates between them that bring only a view, at the last
+// position: a body that stands still sends no position, but it is there, and it turns.
+func duelTrack(m PlayerMovement, views []viewSample) []MovementSample {
+	if len(m.Samples) == 0 {
+		return nil
+	}
+	alive := func(tick int) bool {
+		if len(m.Lives) == 0 {
+			return m.DeathTick == 0 || tick <= m.DeathTick
+		}
+		for _, l := range m.Lives {
+			end := l.DeathTick
+			if end == 0 {
+				end = l.EndTick
+			}
+			if tick >= l.StartTick && (end == 0 || tick <= end) {
+				return true
+			}
+		}
+		return false
+	}
+	out := make([]MovementSample, 0, max(len(m.Samples), len(views)))
+	k := 0
+	for i, s := range m.Samples {
+		out = append(out, s)
+		next := math.MaxInt
+		if i+1 < len(m.Samples) {
+			next = m.Samples[i+1].Tick
+		}
+		for k < len(views) && views[k].tick <= s.Tick {
+			k++
+		}
+		last := s.Tick
+		for ; k < len(views) && views[k].tick < next; k++ {
+			v := views[k]
+			if v.tick <= last || !alive(v.tick) || v.pos != (Vec3{s.X, s.Y, s.Z}) {
+				continue
+			}
+			last = v.tick
+			q := s
+			q.Tick, q.AimYaw, q.AimPitch, q.Stance = v.tick, v.yaw, v.pitch, v.stance
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
 func (m duelMoves) at(player string, tick int) (MovementSample, bool) {
 	s := m[player]
 	k := sort.Search(len(s), func(i int) bool { return s[i].Tick > tick }) - 1
@@ -173,7 +220,7 @@ func (r *Reader) buildDuels(clock roundClock) {
 	moves := duelMoves{}
 	postures := map[string][]PostureChange{}
 	for _, m := range r.Movement {
-		moves[m.Username] = append(moves[m.Username], m.Samples...)
+		moves[m.Username] = append(moves[m.Username], duelTrack(m, r.views[m.Username])...)
 		postures[m.Username] = append(postures[m.Username], m.Postures...)
 	}
 	for name := range moves {

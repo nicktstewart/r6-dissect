@@ -12,8 +12,10 @@ Code: `dissect/duels.go`. JSON: `duels`.
 - **Shots** are the rounds fired by primaries and secondaries (`shots`), each with its own trace. A shot is at
   the enemy whose body passes closest to its line, if within 0.8 m plus 0.03 m per metre of distance (about
   1.7°) and 80 m. The body is three points: 0.3 m above the feet, the eye, and half way. A shot without a trace
-  uses the view held at the shot. A shot is counted only while the enemy has a movement sample in the last
-  0.5 s, since tracks end at deaths.
+  uses the view held at the shot. A shot is counted only while the enemy has a character update in the last
+  0.5 s, since updates end at deaths. Updates that bring only a view count (a body that stands still sends no
+  position), and so do their views: on 24 rounds of 4 matches this took the hits matched to a shot from 389 to
+  423 of 433, and kills without a shot from 29 to 18 of 150.
 - **Hits** are the victim's `damage` events in `health`, except explosive ones. Each takes the enemy shot,
   0.5 s before to 0.15 s after it, whose line passes the victim, scored by the miss distance plus the time
   apart. A hit is in the head when its `hitRegion` is `head`, or when it is the lethal hit of a kill-feed
@@ -42,7 +44,7 @@ Each side has:
 
 ## Checks
 
-On 49 Y11S4 rounds of one player (no deathmatch) (2026-12-02 to 12-10) and 121 pro rounds (every 45th of
+(Before still players counted.) On 49 Y11S4 rounds of one player (no deathmatch) (2026-12-02 to 12-10) and 121 pro rounds (every 45th of
 5,404):
 
 | Check | Y11S4 | Pro |
