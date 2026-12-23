@@ -356,6 +356,7 @@ func (c *causeScene) steps() (cause, by string) {
 	e := &c.events[c.index]
 	same := func(a, b *HealthEvent) bool { return a.Amount == b.Amount || a.Lethal || b.Lethal }
 	// Another step of a cause that is already known; the last one takes what health was left.
+	stepped := false
 	for i := c.index - 1; i >= 0; i-- {
 		p := &c.events[i]
 		if p.Type != "damage" {
@@ -368,7 +369,10 @@ func (c *causeScene) steps() (cause, by string) {
 		if p.Cause == "evil_eye" && e.Amount == 5 && e.HitZone != 17 && gap <= 5 {
 			return "evil_eye", p.By
 		}
-		if p.Cause == "gu" && e.Amount <= gasPipeStep {
+		if p.Cause == "gu" && gap > 0.12 && gap < 1 {
+			stepped = true // the poison has just had its step: this is something else
+		}
+		if p.Cause == "gu" && e.Amount <= gasPipeStep && !stepped {
 			if off := math.Abs(gap - poisonStep*math.Round(gap/poisonStep)); off <= 0.12 { // also after a step that did nothing
 				return "gu", p.By
 			}

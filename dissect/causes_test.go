@@ -8,9 +8,9 @@ func TestPoisonByTheClock(t *testing.T) {
 	ev := func(tick int, clock float64, amount int, cause string) HealthEvent {
 		return HealthEvent{Tick: tick, Phase: "action", Clock: clock, Type: "damage", Amount: amount, Cause: cause}
 	}
-	events := []HealthEvent{ev(28358, 34.95, 3, "gu"), ev(28827, 32.996, 12, ""), ev(28863, 32.852, 12, ""), ev(28908, 32.678, 12, ""), ev(29094, 30.88, 12, ""), ev(29153, 28.859, 12, "")}
+	events := []HealthEvent{ev(28358, 34.95, 3, "gu"), ev(28827, 32.996, 12, ""), ev(28863, 32.852, 12, ""), ev(28908, 32.678, 12, ""), ev(28988, 32.352, 12, ""), ev(29094, 30.88, 12, ""), ev(29153, 28.859, 12, "")}
 	events[0].By = "Lesion"
-	for i, want := range []string{"gu", "gu", "fire", "fire", "gu", "gu"} {
+	for i, want := range []string{"gu", "gu", "fire", "fire", "fire", "gu", "gu"} {
 		if i == 0 {
 			continue
 		}
