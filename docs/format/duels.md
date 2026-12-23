@@ -23,6 +23,10 @@ Code: `dissect/duels.go`. JSON: `duels`.
   headshot.
 - **Kills** come from the kill feed (team kills left out). The replay often has the shot or the damage behind a kill a
   tick or more after it: within 0.15 s they belong to the kill's duel.
+- **Downs.** A fight is won at the down. The kill of a player on the ground by the enemy who downed them belongs to the
+  duel of the down, however much later: a finishing shot, or bleeding out (rare: 1 of 109 downed players who died, after
+  41.9 s). That enemy's shots at them on the ground are no fight.
+- One shot can hit two players (pellets, or a bullet through someone): it then counts in both duels.
 
 ## Fields
 
@@ -62,11 +66,11 @@ After still players counted, `by` was used and shots just after a kill were kept
 | Check | 24 rounds worked on | 40 other rounds |
 | --- | --- | --- |
 | kills with a gun that have a shot | 115 / 115 | 292 / 292 |
-| gun damage by enemies with no shot found | 1 | 6, and 2 in a deathmatch |
-| duels per round | 14.0 | 20.4 |
+| gun damage by enemies with no shot found | 1 | 1, and 2 in a deathmatch |
+| duels per round | 13.9 | 20.2 |
 
-What is left: damage with no gun class (falls, fire, traps), teammates' bullets, kills by gadgets, and players who bled
-out long after the shot that downed them. Three of the 6 are the same 14 damage every 0.4 s with no body region.
+Damage by falls, fire, traps and blasts is no duel, whatever class the victim's table gives it: behind a shield it can
+say a gun.
 
 About half the duels have no hit: shots through walls and pre-fire at an enemy look like duels without line of
 sight. Count only duels with a hit or a kill as fights.

@@ -48,3 +48,49 @@ func TestDuelKillBeforeShot(t *testing.T) {
 		t.Errorf("got %+v", s)
 	}
 }
+
+// b is downed by a's shot and bleeds out much later: one duel, won by a, and no second one for the kill.
+func TestDuelBleedOut(t *testing.T) {
+	r := &Reader{}
+	r.Header.Players = []Player{{Username: "a", TeamIndex: 0}, {Username: "b", TeamIndex: 1}}
+	r.Movement = []PlayerMovement{
+		{Username: "a", Samples: []MovementSample{{Tick: 1, Stance: 1}, {Tick: 9000, Stance: 1}}},
+		{Username: "b", DeathTick: 8000, Samples: []MovementSample{{Tick: 990, X: 5, Stance: 1}, {Tick: 7990, X: 5, Stance: -1}}},
+	}
+	shot := func(tick int) Shot {
+		return Shot{Username: "a", Slot: SlotPrimary, WeaponName: "F2", EntityTime: EntityTime{Tick: tick}, Origin: &Vec3{Z: 1.2}, Direction: &Vec3{X: 1}}
+	}
+	r.Shots = []Shot{shot(1000)}
+	r.Health = []PlayerHealth{{Username: "b", Events: []HealthEvent{
+		{Type: "damage", Tick: 1000, Amount: 100, Lethal: true, HitDamage: "AR", Cause: "bullet", By: "a"},
+		{Type: "down", Tick: 1000}, {Type: "death", Tick: 8000},
+	}}}
+	r.Deaths = []PlayerDeath{{Username: "b", Tick: 8000}}
+	r.MatchFeedback = []MatchUpdate{{Type: Kill, Username: "a", Target: "b", Tick: 8000}}
+	r.buildDuels(roundClock{})
+	if len(r.Duels) != 1 || r.Duels[0].Sides[0].Result != "won" || r.Duels[0].Sides[0].Shots != 1 || r.Duels[0].Sides[1].Result != "lost" {
+		t.Fatalf("got %+v", r.Duels)
+	}
+}
+
+// A victim's steps of damage and what they must come to.
+func TestCauseSteps(t *testing.T) {
+	ticks := func(s float64) int { return int(s * 200) }
+	jets := []HealthEvent{{Type: "damage", Tick: 100, Amount: 12}, {Type: "damage", Tick: 150, Amount: 12}, {Type: "damage", Tick: 200, Amount: 4, Lethal: true}}
+	poison := []HealthEvent{{Type: "damage", Tick: 100, Amount: 3, Cause: "gu", By: "lesion"}, {Type: "damage", Tick: 580, Amount: 12}}
+	lone := []HealthEvent{{Type: "damage", Tick: 100, Amount: 12}}
+	for _, c := range []struct {
+		events []HealthEvent
+		from   int
+		want   string
+	}{{jets, 0, "fire"}, {poison, 1, "gu"}, {lone, 0, ""}} {
+		s := causeScene{r: &Reader{}, victim: "v", events: c.events, ticks: ticks}
+		for i := c.from; i < len(c.events); i++ {
+			s.index = i
+			c.events[i].Cause, c.events[i].By = s.steps()
+			if c.events[i].Cause != c.want {
+				t.Errorf("step %d: got %q, want %q", i, c.events[i].Cause, c.want)
+			}
+		}
+	}
+}

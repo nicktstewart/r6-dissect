@@ -383,6 +383,20 @@ func (r *Reader) attributeHits() {
 
 // tickRate is ticks per second of round time, from the destruction hits' times (default 32).
 func (r *Reader) tickRate() float64 {
+	// A player's track is there in every round and spans most of it; hits may be few or none.
+	best := 10.0
+	rate := 0.0
+	for _, m := range r.Movement {
+		if n := len(m.Samples); n > 1 {
+			a, b := m.Samples[0], m.Samples[n-1]
+			if d := b.Time - a.Time; d > best && b.Tick > a.Tick {
+				best, rate = d, float64(b.Tick-a.Tick)/d
+			}
+		}
+	}
+	if rate > 0 {
+		return rate
+	}
 	h := r.DestructionHits
 	if len(h) >= 2 {
 		a, b := h[0], h[len(h)-1]

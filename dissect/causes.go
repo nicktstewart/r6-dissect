@@ -53,7 +53,7 @@ func (r *Reader) deduceHealthCauses() {
 	}
 	moves := duelMoves{}
 	for _, m := range r.Movement {
-		moves[m.Username] = append(moves[m.Username], m.Samples...)
+		moves[m.Username] = append(moves[m.Username], duelTrack(m, r.views[m.Username])...)
 	}
 	for name := range moves {
 		s := moves[name]
@@ -144,7 +144,8 @@ func (r *Reader) deduceHealthCauses() {
 			pos := Vec3{at.X, at.Y, at.Z}
 			switch e.Type {
 			case "damage":
-				r.damageCause(e, v, at, ok, pos, team, operator, shots, ticks, tps, entityAt, ownerOf, contains)
+				scene := &causeScene{r: r, victim: v, moves: moves, pos: pos, events: h.Events, index: ei, team: team, ticks: ticks, ownerOf: ownerOf, entityAt: entityAt}
+				r.damageCause(scene, e, v, at, ok, pos, team, operator, shots, ticks, tps, entityAt, ownerOf, contains)
 			case "revive":
 				if by := nearestTeammate(v, e.Tick, 2); by != "" {
 					e.Cause, e.By = "revive", by
@@ -183,7 +184,7 @@ func (r *Reader) deduceHealthCauses() {
 	}
 }
 
-func (r *Reader) damageCause(e *HealthEvent, v string, at MovementSample, ok bool, pos Vec3, team map[string]int,
+func (r *Reader) damageCause(scene *causeScene, e *HealthEvent, v string, at MovementSample, ok bool, pos Vec3, team map[string]int,
 	operator map[string]string, shots []Shot, ticks func(float64) int, tps float64,
 	entityAt func(*WorldEntity, int) (Vec3, bool), ownerOf func(*WorldEntity) string, contains func([]int, int) bool) {
 	source := e.Source
@@ -226,8 +227,19 @@ func (r *Reader) damageCause(e *HealthEvent, v string, at MovementSample, ok boo
 			return
 		}
 		if gun {
-			e.Cause = "bullet"
-			return
+			if by := looseShot(shots, e, v, at, team, ticks); by != "" {
+				e.Cause = "bullet"
+				if e.By == "" {
+					e.By = by
+				}
+				return
+			}
+			// Behind a shield (Blackbeard, Montagne) a victim's table can still say a gun for fire and blasts.
+			defer func() {
+				if e.Cause == "" {
+					e.Cause = "bullet"
+				}
+			}()
 		}
 	}
 	if !ok {
@@ -236,14 +248,18 @@ func (r *Reader) damageCause(e *HealthEvent, v string, at MovementSample, ok boo
 		}
 		return
 	}
-	// overheal decays 1 a second
-	if e.Amount == 1 && !e.Lethal && e.Before > 0 && r.healthMax(v, e.Tick) > 0 && e.Before > r.healthMax(v, e.Tick) {
+	// overheal decays 1 a second, and what is left of it can end at once
+	if over := e.Before - r.healthMax(v, e.Tick); !e.Lethal && r.healthMax(v, e.Tick) > 0 && over > 0 && e.HitDamage == "" &&
+		(e.Amount == 1 || e.Amount == over) {
 		e.Cause = "overheal"
 		return
 	}
 	// blasts: 0.3 s before to 0.05 s after, within 6 m
 	bestD := float32(6)
 	for _, b := range r.Blasts {
+		if gun && e.HitSide != "" {
+			break // a real bullet beside a blast
+		}
 		if dt := e.Tick - b.Tick; dt < -ticks(0.05) || dt > ticks(0.3) {
 			continue
 		}
@@ -258,6 +274,13 @@ func (r *Reader) damageCause(e *HealthEvent, v string, at MovementSample, ok boo
 	if e.Cause != "" {
 		if e.Lethal && e.Source != "" {
 			e.By = e.Source
+		}
+		return
+	}
+	if cause, by := scene.deduce(); cause != "" {
+		e.Cause = cause
+		if e.By == "" {
+			e.By = by
 		}
 		return
 	}
@@ -329,6 +352,10 @@ func (r *Reader) damageCause(e *HealthEvent, v string, at MovementSample, ok boo
 	}
 	if e.Amount == 5 && operator[v] == "Oryx" {
 		e.Cause, e.By = "oryx_dash", v
+		return
+	}
+	if explosive && e.Lethal && e.WeaponName != "" && weaponClasses[e.WeaponName] == "" {
+		e.Cause = e.WeaponName // the kill feed's word for it
 		return
 	}
 	if explosive {

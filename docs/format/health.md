@@ -123,11 +123,16 @@ the rules of [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reve
 
 | `cause` | Rule |
 | --- | --- |
-| `bullet` | gun damage (`hitDamage` of a gun class), `by` the shooter whose shot line passes the victim 0.5 s before to 0.15 s after (the [duel](duels.md) test; enemies before teammates) |
+| `bullet` | gun damage (`hitDamage` of a gun class), `by` the shooter whose shot line passes the victim 0.5 s before to 0.15 s after (the [duel](duels.md) test; enemies before teammates). With no such line, a shot of the same weapon class up to 0.25 s before that passes within twice the distance; else the other rules are tried, since a victim behind a shield can carry a gun's class for fire and blasts |
 | a blast's gadget (`Frag Grenade`, `Nitro Cell`, `Impact Grenade`, …) | a damaging blast within 6 m, 0.05 s before to 0.3 s after; `by` the blast's player |
 | `gas`, `fire`, `barbed_wire`, `gu`, `trax`, `surya_gate`, `evil_eye` | an enemy gadget or cloud in the world at the time, within its radius, dealing its step damage (15; 12 or 14; 5; 3; 15; 30; 5) |
-| `razorbloom`, `phone` | a Razorbloom Shell gone within 0.5 s and 6 m; Dokkaebi's phone gone within 0.7 s and 2 m for a loss of 40 |
-| `overheal` | 1 HP while above the maximum (the boost decaying) |
+| `fall` | a blast's side with no body zone, after a drop of 4.5 m or more in 1.2 s. The four seen: 5.2 m took 1, 5.4 m 7, 5.5 m 13, 6.0 m 27 |
+| `gu` (poison) | a Gu Mine that went off within 1.5 m, then its steps of up to 12 each 1.8 to 3 s |
+| `fire` (steps) | 12 or 14 repeated every 0.15 to 0.5 s. 12 is a gas pipe's jet, seen beside a recording; it has no owner. The last step takes the health that was left |
+| `entry_denial_device`, `welcome_mat` | Kapkan's trap gone within 0.15 s and 3 m; Frost's mat within 1.2 m of a lethal hit |
+| `thrown_gadget` | 5 HP in zone 17 with an enemy's throw in the 2 s before: the gadget itself hit the player |
+| `razorbloom`, `phone` | the shell's burst (effect `7C5B714E`) within 0.12 s and 6 m, or a Razorbloom Shell gone within 0.5 s and 6 m; Dokkaebi's phone gone within 0.7 s and 2 m for a loss of 40 |
+| `overheal` | 1 HP while above the maximum (the boost decaying), or all that was above it at once |
 | `oryx_dash` | 5 HP to Oryx with nothing else found |
 | `explosive` | explosive damage with no source found |
 | `revive`, `finka`, `kona`, `doc` | gains: the teammate within 2 m (revive), Finka's boost, a Kóna Station within 2.5 m, else the healer on the team |
@@ -135,6 +140,10 @@ the rules of [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reve
 For lethal hits `by` is the kill feed's killer. Checked by deducing lethal hits too (`R6_CAUSE_CHECK=1`): `by` equals
 the feed's killer for 165 of 167 Y11S4 kills and 419 of 429 pro kills (60 rounds); 99 % of non-lethal damage gets a
 cause and 91–93 % a `by`.
+
+On 63 Y11S4 rounds, damage left as `explosive` or with no cause went from 96 events to 6 with the rules for falls, traps,
+poison and fire (2026-12-23). They were written on those rounds; 55 others (half of them pro) have 15 left, 8 of them with no
+class at all.
 
 Damage per hit has one dominant value per weapon (for example M4 44, MP5 27, Vector 23, TCSG12 75), with lower
 values for limbs and range falloff.
@@ -152,6 +161,6 @@ scoreboard's player object.
 
 ## Not decoded
 
-- The source of non-lethal hits.
+- The source of the few hits left as `explosive` or without a cause (21 in 118 rounds).
 - `7BCFAD80` before Y11S2.
 - The spawn of players with only a stale snapshot.

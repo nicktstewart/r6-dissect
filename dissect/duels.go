@@ -304,13 +304,14 @@ func (r *Reader) buildDuels(clock roundClock) {
 		head                                bool
 	}
 	var hits []hitRec
+	var both [][2]int // a shot and another player it also hit (a shotgun's pellets, a bullet through someone)
 	for _, h := range r.Health {
 		v, ok := index[h.Username]
 		if !ok {
 			continue
 		}
 		for _, e := range h.Events {
-			if e.Type != "damage" || e.HitDamage == "explosive" {
+			if e.Type != "damage" || e.HitDamage == "explosive" || e.Cause != "" && e.Cause != "bullet" {
 				continue
 			}
 			by, named := index[e.By]
@@ -344,7 +345,11 @@ func (r *Reader) buildDuels(clock roundClock) {
 			if best < 0 {
 				continue
 			}
-			shots[best].target, shots[best].hit = v, true
+			if shots[best].hit && shots[best].target != v {
+				both = append(both, [2]int{best, v})
+			} else {
+				shots[best].target, shots[best].hit = v, true
+			}
 			head := e.HitRegion == "head" || e.Lethal && e.Headshot
 			hits = append(hits, hitRec{e.Tick, shots[best].player, v, best, e.Amount, head})
 		}
@@ -375,11 +380,23 @@ func (r *Reader) buildDuels(clock roundClock) {
 		shots[k].target = best
 	}
 
+	firstHits := func(shot, player int) bool {
+		for _, h := range hits {
+			if h.shot == shot && h.victim == player {
+				return true
+			}
+		}
+		return false
+	}
 	var events []duelEvent
 	for k, s := range shots {
 		if s.target >= 0 {
 			events = append(events, duelEvent{tick: s.tick, from: s.player, to: s.target, kind: duelShot, weapon: s.weapon, shot: k})
 		}
+	}
+	for _, b := range both {
+		s := shots[b[0]]
+		events = append(events, duelEvent{tick: s.tick, from: s.player, to: b[1], kind: duelShot, weapon: s.weapon, shot: b[0]})
 	}
 	for _, h := range hits {
 		events = append(events, duelEvent{tick: h.tick, from: h.shooter, to: h.victim, kind: duelHit, shot: h.shot,
@@ -411,6 +428,43 @@ func (r *Reader) buildDuels(clock roundClock) {
 	}
 	sort.SliceStable(events, func(a, b int) bool { return events[a].tick < events[b].tick })
 
+	// Downs, with the enemy whose hit it was. The fight is won there: the kill that follows, by a finishing shot or by
+	// bleeding out (42 s at the longest), belongs to it, and shots at the player on the ground are no fight.
+	type downRec struct{ tick, until, by int }
+	downs := map[int][]downRec{}
+	for _, h := range r.Health {
+		v, ok := index[h.Username]
+		if !ok {
+			continue
+		}
+		by := -1
+		for _, e := range h.Events {
+			switch e.Type {
+			case "damage":
+				by = -1
+				if a, ok := index[e.By]; ok && e.Lethal && e.Cause == "bullet" && enemies(a, v) {
+					by = a
+				}
+			case "down":
+				if by >= 0 {
+					downs[v] = append(downs[v], downRec{e.Tick, math.MaxInt, by})
+				}
+			case "revive", "death":
+				if n := len(downs[v]); n > 0 && downs[v][n-1].until == math.MaxInt {
+					downs[v][n-1].until = e.Tick
+				}
+			}
+		}
+	}
+	downedBy := func(v, tick int) (downRec, bool) {
+		for _, d := range downs[v] {
+			if tick > d.tick+ticks(duelHitLead) && tick <= d.until+ticks(duelHitLead) {
+				return d, true
+			}
+		}
+		return downRec{}, false
+	}
+
 	// Group per pair.
 	type building struct {
 		a, b        int
@@ -427,6 +481,16 @@ func (r *Reader) buildDuels(clock roundClock) {
 			a, b = b, a
 		}
 		cur := open[[2]int{a, b}]
+		if d, down := downedBy(ev.to, ev.tick); down && d.by == ev.from {
+			if ev.kind == duelShot {
+				continue
+			}
+			if ev.kind == duelKill && cur != nil && !cur.closed && cur.first <= d.tick+ticks(duelHitLead) && cur.last >= d.tick-ticks(duelHitLag) {
+				cur.evs = append(cur.evs, ev)
+				cur.closed, cur.kill = true, ev.tick
+				continue
+			}
+		}
 		// Of the same moment as the kill: both killed each other, or the shot or the damage behind the kill, which the
 		// replay often has a tick or more after it.
 		same := cur != nil && cur.closed && (ev.tick == cur.kill || ev.kind != duelKill && ev.tick-cur.kill <= ticks(duelHitLead))
@@ -522,7 +586,7 @@ func (r *Reader) buildDuels(clock roundClock) {
 			if firstShot[i] >= 0 {
 				t := round3(float32(firstShot[i]-start) / float32(tps))
 				side.FirstShot = &t
-				side.FirstBullet = shots[firstShotIdx[i]].hit && shots[firstShotIdx[i]].target == pl[o]
+				side.FirstBullet = firstHits(firstShotIdx[i], pl[o])
 				before, ok1 := moves.at(side.Username, firstShot[i]-ticks(duelPreAim))
 				them, ok2 := moves.at(players[pl[o]].Username, firstShot[i]-ticks(duelPreAim))
 				if ok1 && ok2 {
