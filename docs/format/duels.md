@@ -14,13 +14,15 @@ Code: `dissect/duels.go`. JSON: `duels`.
   1.7°) and 80 m. The body is three points: 0.3 m above the feet, the eye, and half way. A shot without a trace
   uses the view held at the shot. A shot is counted only while the enemy has a character update in the last
   0.5 s, since updates end at deaths. Updates that bring only a view count (a body that stands still sends no
-  position), and so do their views: on 24 rounds of 4 matches this took the hits matched to a shot from 389 to
-  423 of 433, and kills without a shot from 29 to 18 of 150.
+  position), and so do their views. Bullets still in the air at someone who just died are not counted. A body lying
+  down reaches further from its position, so 0.6 m more is allowed.
 - **Hits** are the victim's `damage` events in `health`, except explosive ones. Each takes the enemy shot,
   0.5 s before to 0.15 s after it, whose line passes the victim, scored by the miss distance plus the time
-  apart. A hit is in the head when its `hitRegion` is `head`, or when it is the lethal hit of a kill-feed
+  apart. When `health` names who did it (`by`), only their shots count, and a teammate's bullet is no hit. With no
+  such shot, one up to 1 s before of the damage's own weapon class is taken. A hit is in the head when its `hitRegion` is `head`, or when it is the lethal hit of a kill-feed
   headshot.
-- **Kills** come from the kill feed (team kills left out).
+- **Kills** come from the kill feed (team kills left out). The replay often has the shot or the damage behind a kill a
+  tick or more after it: within 0.15 s they belong to the kill's duel.
 
 ## Fields
 
@@ -54,6 +56,17 @@ Each side has:
 | non-explosive damage events matched to a shot | 766 / 843 (91 %) | 2,147 / 2,321 (93 %) |
 | headshot kills flagged on the winning side | 156 / 156 | 419 / 419 |
 | duels with no hit and no kill | 53 % | 61 % |
+
+After still players counted, `by` was used and shots just after a kill were kept with it (2026-12-23), on Y11S4 rounds:
+
+| Check | 24 rounds worked on | 40 other rounds |
+| --- | --- | --- |
+| kills with a gun that have a shot | 115 / 115 | 292 / 292 |
+| gun damage by enemies with no shot found | 1 | 6, and 2 in a deathmatch |
+| duels per round | 14.0 | 20.4 |
+
+What is left: damage with no gun class (falls, fire, traps), teammates' bullets, kills by gadgets, and players who bled
+out long after the shot that downed them. Three of the 6 are the same 14 damage every 0.4 s with no body region.
 
 About half the duels have no hit: shots through walls and pre-fire at an enemy look like duels without line of
 sight. Count only duels with a hit or a kill as fights.

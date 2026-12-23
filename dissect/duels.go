@@ -71,9 +71,11 @@ const (
 	duelRange    = 80.0 // metres: enemies further away are not shot at
 	duelMiss     = 0.8  // metres a shot's line may pass from the enemy's body and still be at them
 	duelMissGrow = 0.03 // more metres per metre of distance (about 1.7°)
+	duelMissLie  = 0.6  // more metres for a body lying down, which reaches about a metre from its position either way
 	duelPreAim   = 0.5  // seconds before the first shot for PreAim
 	duelHitLag   = 0.5  // seconds a shot may precede the damage event it caused
 	duelHitLead  = 0.15 // seconds a damage event may precede its shot (weapons far from the recorder update in batches)
+	duelHitLate  = 1.0  // the same for a shot of the damage's own weapon class, when there is none within duelHitLag
 	duelStale    = 0.5  // seconds after a player's last movement sample that they still count as present
 )
 
@@ -196,6 +198,15 @@ func duelPass(o, d Vec3, s MovementSample) (miss, along float32, ok bool) {
 	return
 }
 
+// duelReach reports whether a line that passes the body at s by miss metres, along metres away, is at it.
+func duelReach(miss, along float32, s MovementSample) bool {
+	most := float32(duelMiss + duelMissGrow*along)
+	if s.Stance < -0.5 {
+		most += duelMissLie
+	}
+	return along <= duelRange && miss <= most
+}
+
 // duelPosture is the posture change in force at a tick.
 func duelPosture(ps []PostureChange, tick int) (PostureChange, bool) {
 	k := sort.Search(len(ps), func(i int) bool { return ps[i].Tick > tick }) - 1
@@ -248,19 +259,20 @@ func (r *Reader) buildDuels(clock roundClock) {
 		origin Vec3
 		dir    Vec3
 		line   bool
+		loose  bool // the weapon's slot is not known (it may be a gadget): only for a hit named as this player's
 		target int
 		hit    bool
 	}
 	var shots []duelShotRec
 	for _, s := range r.Shots {
-		if s.Slot != SlotPrimary && s.Slot != SlotSecondary {
+		if s.Slot != SlotPrimary && s.Slot != SlotSecondary && s.Slot != "" {
 			continue
 		}
 		p, ok := index[s.Username]
 		if !ok {
 			continue
 		}
-		rec := duelShotRec{player: p, tick: s.Tick, weapon: s.WeaponName, target: -1}
+		rec := duelShotRec{player: p, tick: s.Tick, weapon: s.WeaponName, loose: s.Slot == "", target: -1}
 		if s.Origin != nil && s.Direction != nil {
 			rec.origin, rec.dir, rec.line = *s.Origin, *s.Direction, true
 		} else if me, ok := present(p, s.Tick); ok {
@@ -279,13 +291,14 @@ func (r *Reader) buildDuels(clock roundClock) {
 			return 0, false
 		}
 		miss, along, ok := duelPass(s.origin, s.dir, them)
-		if !ok || along > duelRange || miss > duelMiss+duelMissGrow*along {
+		if !ok || !duelReach(miss, along, them) {
 			return 0, false
 		}
 		return miss, true
 	}
 
-	// Hits: each damaging, non-explosive event takes the closest enemy shot just before it.
+	// Hits: each damaging, non-explosive event takes the closest enemy shot just before it, of the player the
+	// event names when it names one (causes.go; a teammate's bullet is no duel).
 	type hitRec struct {
 		tick, shooter, victim, shot, damage int
 		head                                bool
@@ -300,19 +313,32 @@ func (r *Reader) buildDuels(clock roundClock) {
 			if e.Type != "damage" || e.HitDamage == "explosive" {
 				continue
 			}
-			lo := sort.Search(len(shots), func(i int) bool { return shots[i].tick >= e.Tick-ticks(duelHitLag) })
+			by, named := index[e.By]
+			if named && !enemies(by, v) {
+				continue
+			}
 			best, bestScore := -1, float32(math.Inf(1))
-			for k := lo; k < len(shots) && shots[k].tick <= e.Tick+ticks(duelHitLead); k++ {
-				if !enemies(shots[k].player, v) {
-					continue
+			for _, lag := range []float64{duelHitLag, duelHitLate} {
+				k := sort.Search(len(shots), func(i int) bool { return shots[i].tick >= e.Tick-ticks(lag) })
+				for ; k < len(shots) && shots[k].tick <= e.Tick+ticks(duelHitLead); k++ {
+					s := shots[k]
+					if !enemies(s.player, v) || named && s.player != by || s.loose && !named {
+						continue
+					}
+					if lag == duelHitLate && (e.HitDamage == "" || WeaponClass(s.weapon) != e.HitDamage) {
+						continue
+					}
+					miss, ok := missOf(k, v)
+					if !ok {
+						continue
+					}
+					dt := float32(math.Abs(float64(e.Tick-s.tick))) / float32(tps)
+					if score := miss + dt; score < bestScore {
+						best, bestScore = k, score
+					}
 				}
-				miss, ok := missOf(k, v)
-				if !ok {
-					continue
-				}
-				dt := float32(math.Abs(float64(e.Tick-shots[k].tick))) / float32(tps)
-				if score := miss + dt; score < bestScore {
-					best, bestScore = k, score
+				if best >= 0 {
+					break
 				}
 			}
 			if best < 0 {
@@ -323,14 +349,23 @@ func (r *Reader) buildDuels(clock roundClock) {
 			hits = append(hits, hitRec{e.Tick, shots[best].player, v, best, e.Amount, head})
 		}
 	}
+	// died: a death in the last duelStale seconds before a tick: bullets still in the air are at a body.
+	died := func(p, tick int) bool {
+		for _, d := range r.Deaths {
+			if d.Username == players[p].Username && d.Tick < tick && tick-d.Tick <= ticks(duelStale) {
+				return true
+			}
+		}
+		return false
+	}
 	// Other shots: the enemy whose body the line passes closest.
 	for k := range shots {
-		if shots[k].target >= 0 {
+		if shots[k].target >= 0 || shots[k].loose {
 			continue
 		}
 		best, bestMiss := -1, float32(math.Inf(1))
 		for e := range players {
-			if !enemies(shots[k].player, e) {
+			if !enemies(shots[k].player, e) || died(e, shots[k].tick) {
 				continue
 			}
 			if miss, ok := missOf(k, e); ok && miss < bestMiss {
@@ -382,6 +417,7 @@ func (r *Reader) buildDuels(clock roundClock) {
 		first, last int
 		evs         []duelEvent
 		closed      bool
+		kill        int // tick of the kill that closed it
 	}
 	open := map[[2]int]*building{}
 	var all []*building
@@ -391,8 +427,10 @@ func (r *Reader) buildDuels(clock roundClock) {
 			a, b = b, a
 		}
 		cur := open[[2]int{a, b}]
-		mutual := cur != nil && cur.closed && ev.kind == duelKill && ev.tick == cur.last // both killed each other
-		if cur == nil || cur.closed && !mutual || ev.tick-cur.last > ticks(duelGap) {
+		// Of the same moment as the kill: both killed each other, or the shot or the damage behind the kill, which the
+		// replay often has a tick or more after it.
+		same := cur != nil && cur.closed && (ev.tick == cur.kill || ev.kind != duelKill && ev.tick-cur.kill <= ticks(duelHitLead))
+		if cur == nil || cur.closed && !same || ev.tick-cur.last > ticks(duelGap) {
 			cur = &building{a: a, b: b, first: ev.tick}
 			open[[2]int{a, b}] = cur
 			all = append(all, cur)
@@ -400,7 +438,7 @@ func (r *Reader) buildDuels(clock roundClock) {
 		cur.evs = append(cur.evs, ev)
 		cur.last = max(cur.last, ev.tick)
 		if ev.kind == duelKill {
-			cur.closed = true
+			cur.closed, cur.kill = true, ev.tick
 		}
 	}
 

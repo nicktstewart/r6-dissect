@@ -206,7 +206,7 @@ func (r *Reader) damageCause(e *HealthEvent, v string, at MovementSample, ok boo
 				continue
 			}
 			miss, along, hit := duelPass(*s.Origin, *s.Direction, at)
-			if !hit || along > duelRange || miss > duelMiss+duelMissGrow*along {
+			if !hit || !duelReach(miss, along, at) {
 				continue
 			}
 			friend := team[s.Username] == team[v]
