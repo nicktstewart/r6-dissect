@@ -126,25 +126,55 @@ the rules of [SorrowXXX/r6-rec-reverse](https://github.com/SorrowXXX/r6-rec-reve
 | `bullet` | gun damage (`hitDamage` of a gun class), `by` the shooter whose shot line passes the victim 0.5 s before to 0.15 s after (the [duel](duels.md) test; enemies before teammates). With no such line, a shot of the same weapon class up to 0.25 s before that passes within twice the distance; else the other rules are tried, since a victim behind a shield can carry a gun's class for fire and blasts |
 | a blast's gadget (`Frag Grenade`, `Nitro Cell`, `Impact Grenade`, …) | a damaging blast within 6 m, 0.05 s before to 0.3 s after; `by` the blast's player |
 | `gas`, `fire`, `barbed_wire`, `gu`, `trax`, `surya_gate`, `evil_eye` | an enemy gadget or cloud in the world at the time, within its radius, dealing its step damage (15; 12 or 14; 5; 3; 15; 30; 5) |
-| `fall` | a blast's side with no body zone, after a drop of 4.5 m or more in 1.2 s. The four seen: 5.2 m took 1, 5.4 m 7, 5.5 m 13, 6.0 m 27 |
-| `gu` (poison) | a Gu Mine that went off within 1.5 m, then its steps of up to 12 each 1.8 to 3 s |
-| `fire` (steps) | 12 or 14 repeated every 0.15 to 0.5 s. 12 is a gas pipe's jet, seen beside a recording; it has no owner. The last step takes the health that was left |
+| `fall` | a blast's side with no body zone (or no details, in seasons without them), after a drop of 4.5 m or more in 1.2 s. The four seen: 5.2 m took 1, 5.4 m 7, 5.5 m 13, 6.0 m 27 |
+| `gu` (poison) | a Gu Mine that went off within 1.5 m, then its steps of up to 12 each 1.7 to 3 s |
+| `fire` (steps) | 12 or 14 repeated every 0.15 to 0.5 s. 12 is a gas pipe's jet, seen beside a recording; it has no owner. The last step takes the health that was left. One step alone counts beside a lance of Noor's, a gas pipe about to go, or in the 5.5 s after Dokkaebi's phone went off. Fire and gas also hurt their owner's side |
 | `entry_denial_device`, `welcome_mat` | Kapkan's trap gone within 0.15 s and 3 m; Frost's mat within 1.2 m of a lethal hit |
-| `thrown_gadget` | 5 HP in zone 17 with an enemy's throw in the 2 s before: the gadget itself hit the player |
-| `razorbloom`, `phone` | the shell's burst (effect `7C5B714E`) within 0.12 s and 6 m, or a Razorbloom Shell gone within 0.5 s and 6 m; Dokkaebi's phone gone within 0.7 s and 2 m for a loss of 40 |
+| `thrown_gadget` | 5 HP: the gadget itself hit the player. Zone 17 with an enemy's throw in the 2 s or a launcher's shot in the 1 s before, or any zone with an enemy's gadget that left their hands in the 2 s before within 2.5 m. By the wikis it is 5 for every throwable, and nothing to teammates since Y6S3 |
+| `evil_eye`, `shock_drone`, `argus_camera` | 5 HP with the effect `24C90029` on the victim: a laser of Maestro (with his own beam effect `5314019A` in the 2 s before), Twitch's drone, or Zero's camera, by who is on the other side; a Shock Drone with no Twitch there is Mozzie's |
+| `trip_laser` | effect `29D02DBB` on the victim: Denari's T.R.I.P. lasers (20, and 22 from Y11S4) |
+| `hull_charge` | 20 HP with effect `CD0BB23A` within 3 m: Blackbeard running into them with his shield |
+| `BU-GI Auto Breacher` | 5 HP of the explosive class, zone 8, no blast side, every half second: Ram's breacher within 8 m, or thrown in the 2 s before. It hurts both sides |
+| `GONNE-6` | the round (asset `52EDBB2D`) gone within 0.15 s and 3 m; 1 to 4 HP get through a shield |
+| `Horus Lance` | 50 HP or more in zone 17 as Noor fires: the lance's direct hit |
+| `razorbloom`, `phone` | the shell's burst (effect `7C5B714E`) within 0.2 s and 6 m, or a Razorbloom Shell gone within 0.5 s and 6 m; Dokkaebi's phone gone within 0.7 s and 2 m for a loss of 40 |
 | `overheal` | 1 HP while above the maximum (the boost decaying), or all that was above it at once |
 | `oryx_dash` | 5 HP to Oryx with nothing else found |
+| `bullet` (late) | explosive class with nothing else found and an enemy's bullet passing the victim: after gas or a blast, the table can still describe that |
 | `explosive` | explosive damage with no source found |
 | `bled_out` | on a `death` event: the bleed-out progress reached 1 on the ground. `by` and `weaponName` are the player and gun of the down. The kill feed shows it as an ordinary kill with that gun. Bleeding out only happens to a downed player |
-| `revive`, `finka`, `kona`, `doc` | gains: the teammate within 2 m (revive), Finka's boost, a Kóna Station within 2.5 m, else the healer on the team |
+| `finka`, `kona`, `doc` | gains: Finka's boost, a Kóna Station within 2.5 m, else the healer on the team |
+| `revive` and others | see [Revives](#revives) |
 
-For lethal hits `by` is the kill feed's killer. Checked by deducing lethal hits too (`R6_CAUSE_CHECK=1`): `by` equals
-the feed's killer for 165 of 167 Y11S4 kills and 419 of 429 pro kills (60 rounds); 99 % of non-lethal damage gets a
-cause and 91–93 % a `by`.
+#### Revives
+
+A revive's cause (`dissect/revives.go`) is also the down's `revive`, with `revivedBy`. The timeline names the reviver; it
+names the player themselves when nobody knelt beside them.
+
+| `revive` | Meaning | Health after |
+| --- | --- | --- |
+| `revive` | a teammate beside them | 20 |
+| `healing_patch` | Doc's Healing Patch, from Y11S4 | 100 |
+| `finka` | Finka's Adrenal Surge | 30 |
+| `kona` | alone, within 2.5 m of a Kóna Station | 20 |
+| `welcome_mat` | alone, from a Welcome Mat: stepping in it is a down, and pulling free takes 4 s | 20 |
+| `armor_pack` | alone, with Rook on the team (deduced; not seen in the rounds below) | |
+| `self` | alone, none of these | |
+
+All 13 revives of 136 local rounds (Y11S4) get one: 7 by a teammate, 2 Healing Patches, 2 mats, 1 Finka, 1 Kóna Station.
+
+**Who gets the kill.** The scoreboard gives a downed player's kill to who downed them, also when that player has died by
+then: 14 of 14 kills finished by a teammate of a dead downer, on 700 pro rounds. The finisher gets it only where nobody of
+the other side did the down (the timeline names no downer).
+
+For lethal hits `by` is the kill feed's killer, and the feed's weapon has the last word on the cause. Checked by deducing
+lethal hits without it (`R6_CAUSE_CHECK=1`, 2026-12-23): on about 1,250 kills of 253 rounds (133 Y11S4, 120 pro) the cause
+disagrees with the feed for 7, and `by` for 14 of 1,183 gun kills.
 
 On 63 Y11S4 rounds, damage left as `explosive` or with no cause went from 96 events to 6 with the rules for falls, traps,
-poison and fire (2026-12-23). They were written on those rounds; 55 others (half of them pro) have 15 left, 8 of them with no
-class at all.
+poison and fire (2026-12-23). They were written on those rounds. With the lasers, breacher, launcher and lone-fire
+rules, 3 of about 2,840 damage events of 133 local rounds are left, and 10 of about 15,200 of 700 pro rounds (Y11S2 and
+Y11S3).
 
 Damage per hit has one dominant value per weapon (for example M4 44, MP5 27, Vector 23, TCSG12 75), with lower
 values for limbs and range falloff.

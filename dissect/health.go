@@ -206,6 +206,8 @@ type HealthDown struct {
 	EndTick    int     `json:"endTick,omitempty"`
 	EndClock   float64 `json:"endClock,omitempty"`
 	FinishedBy string  `json:"finishedBy,omitempty"` // the kill feed's killer
+	RevivedBy  string  `json:"revivedBy,omitempty"`  // the player themselves when they got up alone
+	Revive     string  `json:"revive,omitempty"`     // how, as the revive event's cause (revives.go)
 	Bleed      float64 `json:"bleed"`                // bleed-out progress at the end
 }
 

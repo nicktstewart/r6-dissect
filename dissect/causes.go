@@ -15,9 +15,10 @@ import (
 // matched to shots and explosive damage to blasts, effects and gadgets.
 //
 // HealthEvent.Cause is one of: bullet, a blast's gadget (Frag Grenade, Nitro Cell, …), gas, fire,
-// barbed_wire, gu, trax, surya_gate, evil_eye, shock_drone, razorbloom, phone, overheal, oryx_dash,
-// explosive (explosive damage with no source found); for gains revive, finka, kona, doc. HealthEvent.By
-// is the player it came from, when known.
+// barbed_wire, gu, trax, surya_gate, evil_eye, shock_drone, argus_camera, trip_laser, razorbloom, phone,
+// hull_charge, thrown_gadget, welcome_mat, entry_denial_device, fall, overheal, oryx_dash, bled_out,
+// explosive (explosive damage with no source found); for gains revive and its kinds (revives.go), finka,
+// kona, doc. HealthEvent.By is the player it came from, when known.
 
 var gunDamage = map[string]bool{"AR": true, "SMG": true, "LMG": true, "DMR": true, "pistol": true, "shotgun": true, "machine pistol": true}
 
@@ -32,7 +33,7 @@ var causeAreas = map[string]causeArea{
 	"Barbed Wire":              {"barbed_wire", 2, []int{5}},
 	"Gu Mine":                  {"gu", 1, []int{3}},
 	"Trax Stinger spike":       {"trax", 2, []int{15}},
-	"Surya Gate":               {"surya_gate", 1.5, []int{30}},
+	"Surya Gate":               {"surya_gate", 2.5, []int{30, 40}},
 	"Black Eye":                {"evil_eye", 6, []int{5}},
 	"Remote Gas Grenade cloud": {"gas", 4, []int{15}},
 	"Volcán fire":              {"fire", 5, []int{12, 14}},
@@ -144,16 +145,14 @@ func (r *Reader) deduceHealthCauses() {
 			pos := Vec3{at.X, at.Y, at.Z}
 			switch e.Type {
 			case "damage":
-				scene := &causeScene{r: r, victim: v, moves: moves, pos: pos, events: h.Events, index: ei, team: team, ticks: ticks, ownerOf: ownerOf, entityAt: entityAt}
+				scene := &causeScene{r: r, victim: v, moves: moves, pos: pos, events: h.Events, index: ei, team: team, operator: operator, ticks: ticks, ownerOf: ownerOf, entityAt: entityAt}
 				r.damageCause(scene, e, v, at, ok, pos, team, operator, shots, ticks, tps, entityAt, ownerOf, contains)
-			case "revive":
-				if by := nearestTeammate(v, e.Tick, 2); by != "" {
-					e.Cause, e.By = "revive", by
-				} else if f := teamHas(v, "Finka"); f != "" {
-					e.Cause, e.By = "revive", f // Finka can revive from afar
-				} else {
-					e.Cause = "revive"
+				if os.Getenv("R6_CAUSE_CHECK") != "1" {
+					feedCause(e)
 				}
+			case "revive":
+				scene := &causeScene{r: r, victim: v, moves: moves, pos: pos, events: h.Events, index: ei, team: team, operator: operator, ticks: ticks, ownerOf: ownerOf, entityAt: entityAt}
+				e.Cause, e.By = scene.revive(nearestTeammate(v, e.Tick, 2))
 			case "boost":
 				if f := teamHas(v, "Finka"); f != "" {
 					e.Cause, e.By = "finka", f
@@ -187,6 +186,28 @@ func (r *Reader) deduceHealthCauses() {
 	}
 }
 
+// feedCauses are the kill feed's names of what the rules call otherwise.
+var feedCauses = map[string]string{
+	"Razorbloom Shell": "razorbloom", "Entry Denial Device": "entry_denial_device", "Evil Eye": "evil_eye",
+	"Remote Gas Grenade": "gas", "Welcome Mat": "welcome_mat", "Barbed Wire": "barbed_wire", "Gu Mine": "gu",
+}
+
+// feedCause gives a killing hit the kill feed's own word where the rules say something else. A pipe's fire stays a fire.
+func feedCause(e *HealthEvent) {
+	if !e.Lethal || e.SourceBy != "feed" || e.WeaponName == "" {
+		return
+	}
+	cause := e.WeaponName
+	if WeaponClass(e.WeaponName) != "" {
+		cause = "bullet"
+	} else if c, ok := feedCauses[e.WeaponName]; ok {
+		cause = c
+	}
+	if e.Cause != cause && !(e.WeaponName == "Gas Pipe" && e.Cause == "fire") {
+		e.Cause = cause
+	}
+}
+
 // linkDowns gives each down what caused it, and a death by bleeding out its whole chain: cause bled_out, with the player
 // and the gun of the down. The kill feed has it as an ordinary kill with that gun.
 func linkDowns(h *PlayerHealth, shots []Shot, ticks func(float64) int) {
@@ -200,6 +221,8 @@ func linkDowns(h *PlayerHealth, shots []Shot, ticks func(float64) int) {
 				hit = e
 			case e.Type == "death" && e.Tick >= d.Tick && death == nil:
 				death = e
+			case e.Type == "revive" && d.End == "revived" && absInt(e.Tick-d.EndTick) <= ticks(0.5):
+				d.Revive, d.RevivedBy = e.Cause, e.By
 			}
 		}
 		by := d.DownedBy
@@ -331,8 +354,8 @@ func (r *Reader) damageCause(scene *causeScene, e *HealthEvent, v string, at Mov
 			continue
 		}
 		owner := ownerOf(x)
-		if owner != "" && team[owner] == team[v] && owner != v {
-			continue
+		if owner != "" && team[owner] == team[v] && owner != v && area.cause != "fire" && area.cause != "gas" {
+			continue // fire and gas hurt their own side too
 		}
 		p, in := entityAt(x, e.Tick)
 		if !in {
@@ -369,6 +392,12 @@ func (r *Reader) damageCause(scene *causeScene, e *HealthEvent, v string, at Mov
 		}
 		return
 	}
+	if e.HitDamage == "" {
+		if by := scene.killerShot(); by != "" {
+			e.Cause, e.By = "bullet", by
+			return
+		}
+	}
 	// effects of a damaging kind nearby (an explosion with no blast record)
 	for _, fx := range r.VisualEffects {
 		if fx.Position == nil || fx.Kind != "explosion" {
@@ -384,6 +413,15 @@ func (r *Reader) damageCause(scene *causeScene, e *HealthEvent, v string, at Mov
 			}
 			if e.By == "" {
 				e.By = fx.Player
+			}
+			return
+		}
+	}
+	if explosive && e.HitZone == 8 {
+		if by := staleShot(shots, e, at, v, team, ticks); by != "" {
+			e.Cause = "bullet"
+			if e.By == "" {
+				e.By = by
 			}
 			return
 		}

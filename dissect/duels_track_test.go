@@ -95,6 +95,36 @@ func TestCauseSteps(t *testing.T) {
 	}
 }
 
+// How a downed player got up, by who the timeline names and what is near.
+func TestRevive(t *testing.T) {
+	ticks := func(s float64) int { return int(s * 200) }
+	at := func(e *WorldEntity, _ int) (Vec3, bool) { return *e.Position, true }
+	placed := &EntityTime{Tick: 1}
+	thing := func(name, owner string) []WorldEntity {
+		return []WorldEntity{{Type: name, Owner: owner, Position: &Vec3{}, Placed: placed}}
+	}
+	for _, c := range []struct {
+		name, actor, near string
+		after             int
+		world             []WorldEntity
+		cause, by         string
+	}{
+		{"teammate", "mate", "mate", 20, nil, "revive", "mate"},
+		{"patch", "doc", "", 100, nil, "healing_patch", "doc"},
+		{"mat", "v", "", 20, thing("Welcome Mat", "foe"), "welcome_mat", "v"},
+		{"station", "v", "mate", 20, thing("Kóna Station", "mate"), "kona", "mate"},
+		{"alone", "v", "", 20, nil, "self", "v"},
+	} {
+		r := &Reader{Entities: c.world, Timeline: []TimelineEvent{{Target: "v", Actor: c.actor, Tick: 1000, raw: timelineEvent{Kind: tlRevive}}}}
+		s := causeScene{r: r, victim: "v", ticks: ticks, entityAt: at, ownerOf: func(e *WorldEntity) string { return e.Owner }, index: 1,
+			team: map[string]int{"v": 0, "mate": 0, "doc": 0, "foe": 1}, operator: map[string]string{"doc": "Doc"},
+			events: []HealthEvent{{Type: "down", Tick: 200}, {Type: "revive", Tick: 1000, After: c.after}}}
+		if cause, by := s.revive(c.near); cause != c.cause || by != c.by {
+			t.Errorf("%s: got %s by %s, want %s by %s", c.name, cause, by, c.cause, c.by)
+		}
+	}
+}
+
 // Downed by a gun and left to bleed out: the death says so, with who and what downed them; a finished one does not.
 func TestBledOutChain(t *testing.T) {
 	ticks := func(s float64) int { return int(s * 200) }
