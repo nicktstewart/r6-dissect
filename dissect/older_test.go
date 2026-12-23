@@ -36,7 +36,7 @@ func TestStateOwners(t *testing.T) {
 	b := filled(16, 0)
 	b = append(b, state(e+1, 220, full(0, 0, 3, alice, 0))...)  // her drone
 	b = append(b, state(e+2, 1100, full(1, 0, 3, alice, 8))...) // her body
-	b = append(b, state(e+3, 1100, full(2, 1, 4, bob, 0))...)
+	b = append(b, state(e+3, 1100, full(5, 1, 4, bob, 0))...)
 	b = append(b, state(e+3, 1100, full(2, 0, 3, alice, 0))...) // a later state does not rename a body
 	b = append(b, state(e+4, 1100, binary.LittleEndian.AppendUint64([]byte{7, 3, 1}, carol))...)
 	b = append(b, state(e+5, 1100, full(1, 1, 3, alice, 0))...) // the wrong team

@@ -97,7 +97,9 @@ generation, from the reference implementation's measurements and the nine public
   parser rewrites them into the modern layout and runs the modern decoders. All ten players of the nine
   test replays have a track and a view ([Bodies before Y10S4](players.md#bodies-before-y10s4)). Checked against the
   kill feed: 52 of 60 victims stop sending positions within 1.2 s of the kill, most within 0.03 s, and the killer
-  looks within 15° of the victim in 36 of 60 kills. Stance is not read (every sample says standing), and tracks are
+  looks within 15° of the victim in 36 of 60 kills. In 23 rounds of Y9S4 and Y10S1 (one match
+  each) every player has a track too, 158 of 168 victims stop within 1.2 s of the kill, and the killer looks within 15° in
+  78 of 150. Stance is not read there (every sample says standing), and tracks are
   not marked with the death. `entities`
   is left out because the spawn records have another layout (they read as assets 0 to 5). Pings, decals,
   damage, and in the Y9S1 round destruction hits and holes, come out of the modern decoders unchecked.

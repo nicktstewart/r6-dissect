@@ -44,8 +44,8 @@ rows and the header's `endTime`.
 
 Older replays: Y7S1 to Y11S1 give the header, kill feed and scoreboard as before, and Y6S1 files (container V4)
 now open with their header. The game's timeline is read from Y9S2, and `-m` gives every player's
-movement and view from Y8S1 on. Posture, shots, duels, deaths, health and loadouts are read from Y10S2 on. Y9S2 to
-Y10S1 have not been tried on replays (see [season changes](docs/format/seasons.md#y6s1-to-y11s1-containers-entity-records-and-the-timeline)).
+movement and view from Y8S1 on. Posture, shots, duels, deaths, health and loadouts are read from Y10S2 on. Y9S2 and
+Y9S3 have not been tried on replays (see [season changes](docs/format/seasons.md#y6s1-to-y11s1-containers-entity-records-and-the-timeline)).
 
 ## What `-m` adds
 

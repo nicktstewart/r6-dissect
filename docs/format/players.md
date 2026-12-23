@@ -178,7 +178,7 @@ Builds before Y10S4 have no controller channel, so nothing assigns character slo
 character (1,000 bytes or more; a drone's 220 bytes end the same way) ends with its player:
 
 ```
-[u8 seat 0-4][u8 team index][u32 role: 3 attack, 4 defence][u64 player ID] (0 to 8 bytes)
+[u8 seat 0-5][u8 team index][u32 role: 3 attack, 4 defence][u64 player ID] (0 to 8 bytes)
 07 [u8 seat][u8 team index][u64 player ID]          without the role
 ```
 

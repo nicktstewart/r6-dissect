@@ -271,10 +271,13 @@ func controlled(links []bodyLink, tick int) uint64 {
 // player in the same way, is 220.
 const minCharacterState = 500
 
+// maxSeats bounds the seat of a full state: 0 to 4, and 5 for a player of a Y9S4 match with nobody in one of the others.
+const maxSeats = 10
+
 // stateOwners reads whose character each body is from the bodies' own full states: the first update of a
 // character (and of a drone) ends with
 //
-//	[u8 seat 0-4][u8 team index][u32 role: 3 attack, 4 defence][u64 player ID] (0 to 8 bytes)
+//	[u8 seat][u8 team index][u32 role: 3 attack, 4 defence][u64 player ID] (0 to 8 bytes)
 //	07 [u8 seat][u8 team index][u64 player ID]                  without the role
 //
 // Builds before Y10S4 have no controller channel, so no character slots; this names all ten bodies in them.
@@ -307,8 +310,8 @@ func (r *Reader) stateOwners() map[uint64]int {
 			}
 			team := r.Header.Players[player].TeamIndex
 			role := binary.LittleEndian.Uint32(r.b[o-4:])
-			full := r.b[o-6] < 5 && int(r.b[o-5]) == team && (role == 3 || role == 4)
-			short := o == end-8 && r.b[o-3] == 0x07 && r.b[o-2] < 5 && int(r.b[o-1]) == team
+			full := r.b[o-6] < maxSeats && int(r.b[o-5]) == team && (role == 3 || role == 4)
+			short := o == end-8 && r.b[o-3] == 0x07 && r.b[o-2] < maxSeats && int(r.b[o-1]) == team
 			if full || short {
 				owner[entity] = player
 				break
